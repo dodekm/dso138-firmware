@@ -88,8 +88,8 @@
     }
     \node[anchor=west,text=white,font=\ttfamily\tiny] at (3,216) {F 1000.0Hz RMS 2.33V PP 3.30V};
     \fill[teal!45!black] (0,222) rectangle (320,231);
-    \node[anchor=west,text=cyan,font=\ttfamily\tiny] at (3,226) {TIME 1.0ms/div};
-    \node[anchor=west,text=white,font=\ttfamily\tiny] at (3,237) {SEL field  +/- adjust  OK run/hold};
+    \node[anchor=west,text=cyan,font=\ttfamily\tiny] at (3,226) {NEXT TIME 1.0ms/div};
+    \node[anchor=west,text=white,font=\ttfamily\tiny] at (3,237) {Hold SEL: Timebase  +/- select  OK run/hold};
   \end{tikzpicture}
 
   {\footnotesize\color{muted}Illustrative layout, not a screenshot or a measured record.}
@@ -180,9 +180,9 @@ On power-up, saved valid settings return in HOLD; press \key{OK} to run. If ther
 \toprule
 Control & Action \\
 \midrule
-\key{SEL} & Move to the next setting field. After Domain, the sequence returns to Timebase. \\
+\key{SEL} & Tap to move to the next field. Hold for about half a second to return to Timebase. \\
 \key{+}, \key{\char45} & Change a value or cycle a choice. For numeric settings, holding a button repeats after about 400 ms, then at about 80 ms intervals. Discrete choices do not repeat. \\
-\key{OK} & Run or hold in ordinary fields; rearm Single when appropriate. In Storage or Calibration, the first press stops acquisition and a later press executes the selected action. Release between presses. \\
+\key{OK} & Run, hold or arm Single in ordinary fields. In Storage and Calibration, stop acquisition first. Saves and calibration install require confirmation in HOLD. Release between presses. \\
 \key{RESET} & Hardware reset. Unsaved edits are lost; the last saved configuration normally returns in HOLD. A reset during flash erase/program can lose saved data; see Saving. \\
 \bottomrule
 \end{tabularx}
@@ -222,7 +222,7 @@ The quality tag describes voltage conversion: \lcd{NOM} uses nominal board coeff
 
 \manualpage{Menu and settings}{menu}
 
-Press \key{SEL} to move through the thirteen fields. Use \key{+} and \key{\char45} to adjust; use \key{OK} as shown. The focused field is shown near the bottom of the screen.
+Tap \key{SEL} to advance through Timebase, Trigger mode, Domain, Measurements and Setup. Setup keeps the plot visible. Press \key{+} there for Trigger and position, or \key{\char45} for Storage and calibration. Tap \key{SEL} on the last field in either group to return to Timebase. From any field, hold \key{SEL} for about half a second to take the shortcut. The focus advances when first pressed and returns to Timebase when the hold is recognized.
 
 \begin{tabularx}{\linewidth}{@{}p{0.25\linewidth}p{0.40\linewidth}X@{}}
 \toprule
@@ -230,21 +230,24 @@ Focus & \key{+}/\key{\char45} & \key{OK} \\
 \midrule
 Timebase & Select a catalogue setting & Run/Hold \\
 Trigger mode & AUTO, NORMAL, SINGLE & Run/Hold; Single rearm \\
+Domain & Spectrum or Scope & Run/Hold \\
+Measurements & Overview, Amplitude, RMS/Mean, Freq & Run/Hold \\
+Setup & \key{+} Trigger/position, \key{\char45} Storage/cal & Run/Hold \\
+\midrule
 Trigger edge & Rising or falling & Run/Hold; Single rearm \\
 Trigger level & ADC threshold, 16-code steps & Run/Hold; Single rearm \\
 Trigger position & 0 to 100\%, 2.5\% steps & Run/Hold; Single rearm \\
 Vertical position & Move reference, 2-pixel steps & Run/Hold; Single rearm \\
 Horizontal position & Pan, 16-sample steps & Run/Hold; Single rearm \\
-Measurements & Overview, Amplitude, RMS/Mean, Freq & Run/Hold \\
-Storage & Choose one of four actions & Stop, then execute \\
-Calibration reference & Set signed reference value & Stop, then cycle step \\
-Calibration tolerance & Set allowed error & Stop, then cycle step \\
-Calibration & Begin, Accept Ref, Install, Abort & Stop, then execute \\
-Domain & Spectrum or Scope & Run/Hold \\
+\midrule
+Storage & Choose one of four actions & Select in HOLD \\
+Calibration & Begin, Accept Ref, Install, Abort & Select in HOLD \\
+Calibration reference & Set signed reference value & Cycle step in HOLD \\
+Calibration tolerance & Set allowed error & Cycle step in HOLD \\
 \bottomrule
 \end{tabularx}
 
-For Storage and Calibration, if acquisition is running, the first \key{OK} changes to HOLD. Release the button, then press \key{OK} again to carry out the selected action. In Reference and Tolerance, \key{OK} in HOLD cycles the decimal edit step; \key{+} and \key{\char45} change the value by that step. In Domain, \key{+} selects Spectrum and \key{\char45} selects Scope; the choice is session-only and the instrument starts in Scope after boot. \lcd{SAVE CONFIG} still saves the eight scope settings listed under Storage; it does not save the Domain choice. Reference/tolerance editors are not saved by that action.
+In Storage and Calibration, if acquisition is running, the first \key{OK} stops it. In HOLD, press \key{OK} to select the action. If \lcd{OK confirm} appears, release and press \key{OK} again to execute. Press \key{SEL}, \key{+} or \key{\char45} to cancel confirmation. In Domain, press \key{+} for Spectrum or \key{\char45} for Scope. The scope starts in Scope view after boot.
 
 \manualpage{Triggering and viewing}{triggering}
 
@@ -323,7 +326,7 @@ Use \key{SEL} to focus Domain, then press \key{+} for Spectrum or \key{\char45} 
 
 \manualpage{Settings and calibration storage}{storage}
 
-Storage has four actions. Select one with \key{+}/\key{\char45}. If acquisition is running, the first \key{OK} changes to HOLD; release the button, then press \key{OK} again to execute. Wait for \lcd{SAVED} after a save before changing power or resetting.
+From Setup, press \key{\char45} to open Storage. Choose an action with \key{+}/\key{\char45}. While in HOLD, press \key{OK} to restore or to request confirmation for a save. To save, release and press \key{OK} again at the confirmation prompt. Wait for \lcd{SAVED} before changing power or resetting.
 
 \begin{tabularx}{\linewidth}{@{}p{0.27\linewidth}X@{}}
 \toprule
@@ -358,7 +361,7 @@ To acquire each reference, leave the calibration fields with \key{SEL}, select a
 \item Set DC coupling and one fixed range. In HOLD, choose \lcd{BEGIN} and execute. Apply reference 1, set its known value in Calibration reference, RUN and acquire, then HOLD and choose \lcd{ACCEPT REF}.
 \item Apply a different reference 2. Update Calibration reference to its known value, acquire a fresh record, HOLD, then choose \lcd{ACCEPT REF} again.
 \item Apply independent reference 3. Update Calibration reference to its known value and set Calibration tolerance to the allowed error. Acquire a fresh record, HOLD, and choose \lcd{ACCEPT REF}. The session should show \lcd{VERIFIED}.
-\item Choose \lcd{INSTALL} and execute. The profile is now installed in RAM for the matching DC range. To keep it across restart, select \lcd{SAVE CAL} in Storage and execute separately.
+\item Choose \lcd{INSTALL}. In HOLD, press \key{OK}, release, then press \key{OK} again to confirm. The profile is now installed in RAM for the matching DC range. To keep it across restart, choose \lcd{SAVE CAL} in Storage and confirm the save separately.
 \item Choose \lcd{ABORT} to discard a pending candidate. Abort leaves any already installed profile in place.
 \end{enumerate}
 
@@ -388,7 +391,7 @@ No trace or an empty plot & Choose AUTO, return to RUN and wait for a record. Se
 \bottomrule
 \end{tabularx}
 
-If a button appears ignored, press only one at a time and release it fully before the next action. In Storage or Calibration, remember that the first \key{OK} may only stop acquisition. Use a second press after release to execute. Do not reset during a save.
+If a button appears ignored, press only one at a time and release it fully before the next action. In Storage or Calibration, the first \key{OK} may only stop acquisition. Follow the confirmation prompt in HOLD. Do not reset during a save.
 
 \manualpage{Windows companion app}{usb}
 

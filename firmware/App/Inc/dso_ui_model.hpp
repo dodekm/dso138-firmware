@@ -12,9 +12,10 @@ struct PanelUpdate;
 struct ButtonEvents;
 
 enum class UiFocus : std::uint8_t {
-    Timebase, TriggerMode, TriggerEdge, TriggerLevel, TriggerPosition,
-    VerticalPosition, HorizontalPosition, Measurements, Storage,
-    CalibrationReference, CalibrationTolerance, Calibration, Domain, Count
+    // SEL advances within the quick, trigger/position, or storage/calibration group.
+    Timebase, TriggerMode, Domain, Measurements, Setup,
+    TriggerEdge, TriggerLevel, TriggerPosition, VerticalPosition, HorizontalPosition,
+    Storage, Calibration, CalibrationReference, CalibrationTolerance, Count
 };
 
 enum class MeasurementView : std::uint8_t { Overview, Amplitude, Rms, Frequency };
@@ -96,9 +97,9 @@ public:
     // edge, measurement, storage and calibration action selection do not repeat. No catch-up loops
     // or hidden destructive/flash gestures.
     // A discontinuity resets repeat and suppresses input until all released.
-    // In Storage, OK first stops RUN intent; a fresh OK in Hold queues the
-    // selected command without arming. Only the first unconsumed command is
-    // retained. An acquisition OK outside Storage supersedes that command.
+    // In Storage, OK first stops RUN intent. A write requires selection and
+    // confirmation with separate presses in Hold. Commands never arm capture.
+    // Only the first unconsumed command is retained.
     // Calibration reference/tolerance fields use OK to select a decimal step;
     // the Calibration field queues a value snapshot. These fields first stop
     // RUN and never arm it. Storage/acquisition OK supersede calibration work.
@@ -133,6 +134,7 @@ public:
     [[nodiscard]] const ScopeUiSettings& settings() const noexcept { return settings_; }
     [[nodiscard]] const PhysicalSettings& physical() const noexcept { return physical_; }
     [[nodiscard]] UiFocus focus() const noexcept { return focus_; }
+    [[nodiscard]] bool confirmation_pending() const noexcept { return confirmation_pending_; }
     [[nodiscard]] Domain domain() const noexcept { return domain_; }
     [[nodiscard]] StorageAction storage_action() const noexcept { return storage_action_; }
     [[nodiscard]] CalibrationAction calibration_action() const noexcept { return calibration_action_; }
@@ -156,6 +158,7 @@ private:
     void apply_host_selection(const ScopeUiSettings& settings) noexcept
     {
         settings_ = settings;
+        confirmation_pending_ = false;
         redraw();
     }
     void redraw() noexcept;
@@ -164,6 +167,8 @@ private:
     void request_arm() noexcept;
     void reconcile() noexcept;
     void press(std::uint8_t key) noexcept;
+    void press_tool() noexcept;
+    [[nodiscard]] bool confirm_action(bool required) noexcept;
     void adjust(int direction) noexcept;
     void commit_restored_settings(const ScopeUiSettings& settings) noexcept;
     [[nodiscard]] bool repeatable() const noexcept;
@@ -193,8 +198,10 @@ private:
     bool cancel_pending_{false};
     bool arm_pending_{false};
     bool redraw_pending_{true};
+    bool confirmation_pending_{false};
     std::uint32_t request_id_{1U};
     bool suppress_until_release_{false};
+    // The held key eligible for edit repeats or one SEL return to Timebase.
     std::uint8_t repeat_key_{0U};
     bool repeated_{false};
     std::uint32_t press_time_{0U};

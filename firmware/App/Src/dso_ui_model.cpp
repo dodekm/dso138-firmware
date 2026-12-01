@@ -10,11 +10,21 @@ namespace dso {
 namespace {
 constexpr std::uint32_t RepeatDelayMs{400U};
 constexpr std::uint32_t RepeatIntervalMs{80U};
+constexpr std::uint32_t SelectHomeDelayMs{450U};
 
-bool one_key(std::uint8_t value) noexcept
+bool multiple_keys(std::uint8_t value) noexcept
 {
-    return value != 0U && (value & static_cast<std::uint8_t>(value - 1U)) == 0U;
+    return (value & static_cast<std::uint8_t>(value - 1U)) != 0U;
 }
+
+constexpr StorageCommand storage_command(StorageAction action) noexcept
+{
+    return static_cast<StorageCommand>(static_cast<unsigned>(action) + 1U);
+}
+static_assert(storage_command(StorageAction::SaveSettings) == StorageCommand::SaveSettings);
+static_assert(storage_command(StorageAction::RestoreSettings) == StorageCommand::RestoreSettings);
+static_assert(storage_command(StorageAction::SaveCalibration) == StorageCommand::SaveCalibration);
+static_assert(storage_command(StorageAction::RestoreCalibration) == StorageCommand::RestoreCalibration);
 
 bool valid_physical(const PanelUpdate& update) noexcept
 {
@@ -61,6 +71,7 @@ void ScopeUi::redraw() noexcept { redraw_pending_ = true; }
 void ScopeUi::invalidate(bool cancel) noexcept
 {
     host_single_ = false;
+    confirmation_pending_ = false;
     cancel_pending_ = cancel_pending_ || cancel;
     arm_pending_ = false;
     frame_available_ = false;
@@ -71,6 +82,7 @@ void ScopeUi::invalidate(bool cancel) noexcept
 
 void ScopeUi::request_arm() noexcept
 {
+    confirmation_pending_ = false;
     request_id_ = next_panel_generation(request_id_);
     arm_pending_ = true;
     frame_available_ = false;
@@ -126,6 +138,7 @@ void ScopeUi::physical_update(const PanelUpdate& update) noexcept
     physical_ready_ = ready;
     physical_ = ready ? update.settings : PhysicalSettings{0U, 0U, InputCoupling::Unknown};
     if (!changed) { return; }
+    confirmation_pending_ = false;
     const bool host_owned = host_single_;
     host_single_ = false;
     calibration_pending_ = {};
@@ -156,7 +169,7 @@ bool ScopeUi::repeatable() const noexcept
 {
     return focus_ != UiFocus::TriggerMode && focus_ != UiFocus::TriggerEdge &&
         focus_ != UiFocus::Measurements && focus_ != UiFocus::Storage && focus_ != UiFocus::Calibration &&
-        focus_ != UiFocus::Domain;
+        focus_ != UiFocus::Domain && focus_ != UiFocus::Setup;
 }
 
 std::uint32_t ScopeUi::calibration_edit_step() const noexcept
@@ -169,9 +182,14 @@ std::uint32_t ScopeUi::calibration_edit_step() const noexcept
 
 void ScopeUi::adjust(int direction) noexcept
 {
+    confirmation_pending_ = false;
     const auto previous = settings_;
     bool capture_change = true;
     switch (focus_) {
+    case UiFocus::Setup:
+        focus_ = direction > 0 ? UiFocus::TriggerEdge : UiFocus::Storage;
+        redraw();
+        return;
     case UiFocus::Timebase:
         if (valid_catalogue_) {
             settings_.timebase_index = static_cast<std::uint8_t>(bounded(
@@ -253,56 +271,25 @@ void ScopeUi::adjust(int direction) noexcept
     reconcile();
 }
 
+bool ScopeUi::confirm_action(bool required) noexcept
+{
+    const bool ready = !required || confirmation_pending_;
+    confirmation_pending_ = !ready;
+    return ready;
+}
+
 void ScopeUi::press(std::uint8_t key) noexcept
 {
     if (key == DebouncedButtons::Select) {
-        const auto next = static_cast<unsigned>(focus_) + 1U;
-        focus_ = next == static_cast<unsigned>(UiFocus::Count) ? UiFocus::Timebase : static_cast<UiFocus>(next);
+        confirmation_pending_ = false;
+        focus_ = focus_ == UiFocus::Setup || focus_ == UiFocus::HorizontalPosition ||
+            focus_ == UiFocus::CalibrationTolerance ? UiFocus::Timebase :
+            static_cast<UiFocus>(static_cast<unsigned>(focus_) + 1U);
         redraw();
     } else if (key == DebouncedButtons::Plus || key == DebouncedButtons::Minus) {
         adjust(key == DebouncedButtons::Plus ? 1 : -1);
     } else if (key == DebouncedButtons::Ok) {
-        if (focus_ == UiFocus::CalibrationReference || focus_ == UiFocus::CalibrationTolerance || focus_ == UiFocus::Calibration) {
-            storage_pending_ = StorageCommand::None;
-            if (wants_run_) {
-                if (state_ == UiRunState::Acquiring || state_ == UiRunState::ArmPending) { invalidate(true); }
-                wants_run_ = false;
-                state_ = UiRunState::Hold;
-            } else if (state_ != UiRunState::Hold) {
-                state_ = UiRunState::Hold;
-            } else if (focus_ == UiFocus::CalibrationReference) {
-                reference_digit_ = static_cast<std::uint8_t>((reference_digit_ + 1U) % 9U);
-            } else if (focus_ == UiFocus::CalibrationTolerance) {
-                tolerance_digit_ = static_cast<std::uint8_t>((tolerance_digit_ + 1U) % 7U);
-            } else if (calibration_pending_.command == CalibrationCommand::None) {
-                calibration_pending_ = {static_cast<CalibrationCommand>(static_cast<unsigned>(calibration_action_) + 1U),
-                    reference_microvolts_, tolerance_microvolts_};
-            }
-            redraw(); return;
-        }
-        if (focus_ == UiFocus::Storage) {
-            calibration_pending_ = {};
-            if (wants_run_) {
-                if (state_ == UiRunState::Acquiring || state_ == UiRunState::ArmPending) { invalidate(true); }
-                wants_run_ = false;
-                state_ = UiRunState::Hold;
-            } else if (state_ != UiRunState::Hold) {
-                // A completed Single or a fault must enter Hold before a
-                // separate explicit storage gesture can issue a command.
-                state_ = UiRunState::Hold;
-            } else if (storage_pending_ == StorageCommand::None) {
-                // One foreground command slot: a later menu change cannot
-                // replace an operation already requested but not consumed.
-                switch (storage_action_) {
-                case StorageAction::SaveSettings: storage_pending_ = StorageCommand::SaveSettings; break;
-                case StorageAction::RestoreSettings: storage_pending_ = StorageCommand::RestoreSettings; break;
-                case StorageAction::SaveCalibration: storage_pending_ = StorageCommand::SaveCalibration; break;
-                case StorageAction::RestoreCalibration: storage_pending_ = StorageCommand::RestoreCalibration; break;
-                }
-            }
-            redraw();
-            return;
-        }
+        if (focus_ >= UiFocus::Storage) { press_tool(); return; }
         // A later acquisition gesture supersedes an unconsumed storage
         // request even when the requested Single arm cannot start yet.
         storage_pending_ = StorageCommand::None;
@@ -322,6 +309,33 @@ void ScopeUi::press(std::uint8_t key) noexcept
     }
 }
 
+void ScopeUi::press_tool() noexcept
+{
+    const bool storage = focus_ == UiFocus::Storage;
+    if (storage) { calibration_pending_ = {}; }
+    else { storage_pending_ = StorageCommand::None; }
+
+    // Stop RUN or acknowledge a completed Single/fault before acting.
+    if (wants_run_ || state_ != UiRunState::Hold) { hold(); return; }
+
+    if (storage) {
+        const bool saving = storage_action_ == StorageAction::SaveSettings ||
+                            storage_action_ == StorageAction::SaveCalibration;
+        if (storage_pending_ == StorageCommand::None && confirm_action(saving)) {
+            storage_pending_ = storage_command(storage_action_);
+        }
+    } else if (focus_ == UiFocus::CalibrationReference) {
+        reference_digit_ = static_cast<std::uint8_t>((reference_digit_ + 1U) % 9U);
+    } else if (focus_ == UiFocus::CalibrationTolerance) {
+        tolerance_digit_ = static_cast<std::uint8_t>((tolerance_digit_ + 1U) % 7U);
+    } else if (calibration_pending_.command == CalibrationCommand::None &&
+               confirm_action(calibration_action_ == CalibrationAction::Install)) {
+        calibration_pending_ = {static_cast<CalibrationCommand>(static_cast<unsigned>(calibration_action_) + 1U),
+            reference_microvolts_, tolerance_microvolts_};
+    }
+    redraw();
+}
+
 void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
 {
     const auto held = static_cast<std::uint8_t>(event.held & DebouncedButtons::All);
@@ -331,7 +345,8 @@ void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
         (observed_button_time_ && elapsed >= counter_contract::U32HalfRange);
     observed_button_time_ = true;
     last_button_time_ = now_ms;
-    if (discontinuity || (!one_key(held) && held != 0U) || (!one_key(pressed) && pressed != 0U)) {
+    if (discontinuity || multiple_keys(held) || multiple_keys(pressed)) {
+        if (confirmation_pending_) { confirmation_pending_ = false; redraw(); }
         suppress_until_release_ = held != 0U;
         repeat_key_ = 0U;
         return;
@@ -343,7 +358,7 @@ void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
     }
     if (suppress_until_release_) { return; }
     // Any actionable local key takes precedence over a remote one-shot.
-    if (host_single_ && (pressed != 0U || (held != 0U && repeat_key_ != 0U))) {
+    if (host_single_ && (pressed != 0U || (repeat_key_ != 0U && repeat_key_ != DebouncedButtons::Select))) {
         invalidate(true);
         wants_run_ = false;
         state_ = UiRunState::Hold;
@@ -351,17 +366,29 @@ void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
     if (pressed != 0U) {
         if (pressed != held) { suppress_until_release_ = true; repeat_key_ = 0U; return; }
         press(pressed);
-        repeat_key_ = (pressed == DebouncedButtons::Plus || pressed == DebouncedButtons::Minus) && repeatable() ? pressed : 0U;
+        const bool repeat = (pressed == DebouncedButtons::Plus || pressed == DebouncedButtons::Minus) && repeatable();
+        repeat_key_ = pressed == DebouncedButtons::Select || repeat ? pressed : 0U;
         repeated_ = false;
         press_time_ = now_ms;
         last_repeat_ = now_ms;
         return;
     }
-    if (repeat_key_ == 0U || held != repeat_key_ || !repeatable()) { return; }
+    if (held != repeat_key_) { return; }
     const auto age = static_cast<std::uint32_t>(now_ms - press_time_);
+    if (age >= counter_contract::U32HalfRange) { repeat_key_ = 0U; return; }
+    if (held == DebouncedButtons::Select) {
+        if (age >= SelectHomeDelayMs) {
+            repeat_key_ = 0U;
+            if (focus_ != UiFocus::Timebase) {
+                focus_ = UiFocus::Timebase;
+                redraw();
+            }
+        }
+        return;
+    }
+    if (!repeatable()) { return; }
     const auto repeat_age = static_cast<std::uint32_t>(now_ms - last_repeat_);
-    if (age >= counter_contract::U32HalfRange ||
-        repeat_age >= counter_contract::U32HalfRange) { repeat_key_ = 0U; return; }
+    if (repeat_age >= counter_contract::U32HalfRange) { repeat_key_ = 0U; return; }
     if ((!repeated_ && age >= RepeatDelayMs) || (repeated_ && repeat_age >= RepeatIntervalMs)) {
         adjust(repeat_key_ == DebouncedButtons::Plus ? 1 : -1);
         repeated_ = true;
@@ -486,7 +513,6 @@ bool ScopeUi::restore_boot_settings(const ScopeUiSettings& settings) noexcept
     if (!can_restore_boot_settings(settings)) { return false; }
     commit_restored_settings(settings);
     domain_ = Domain::Scope;
-    redraw();
     return true;
 }
 

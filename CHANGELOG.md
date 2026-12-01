@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Return to Timebase by holding SEL. Show the key for switching Scope and Spectrum, and keep FFT diagnostics beside the plot.
+- Group the front-panel settings, bring Scope/Spectrum and measurements into the main cycle, and confirm saves and calibration install in HOLD. See [front-panel verification](docs/front-panel-ui.md).
 - Refactor firmware and Studio internals into focused modules with shared protocol and instrument contracts.
 - Fix standalone storage initialization by validating the configured full MCU UID and Flash size without relying on the software-inaccessible debug ID register.
 - Verify settings and calibration save/restore on the reference board, including standalone startup and cleanup of a synthetic test profile. See [verification results](docs/release-readiness.md#storage-identity-and-persistence-follow-up).
