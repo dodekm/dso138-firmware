@@ -1,8 +1,31 @@
 # Getting started
 
-This guide is for DSO138 owners who want to build and program the firmware.
+To try Studio or open a capture on a PC, follow the Windows instructions below. To build the oscilloscope firmware, start with the [identity gate](#1-configure-the-identity-gate). If you are upgrading an existing board, read the [upgrade notes](#upgrade-notes) before programming it.
 
-For PC use, download [DSO138 Studio for Windows x64](https://github.com/dodekm/dso138-firmware/releases/latest) and follow the [Studio quick start](../host/windows/README.md#quick-start). A USB-enabled companion firmware build is required for current settings, remote control and live view. The older R6 firmware supports held downloads, Single and Repeat.
+## Install Studio on Windows
+
+Download the [portable Windows x64 ZIP](https://github.com/dodekm/dso138-firmware/releases/download/studio-v2.1.0/DSO138Studio-2.1.0-windows-x64.zip) and its [SHA-256 file](https://github.com/dodekm/dso138-firmware/releases/download/studio-v2.1.0/DSO138Studio-2.1.0-windows-x64.zip.sha256) into the same folder. Open PowerShell in that folder and run the following check.
+
+```powershell
+$zip = 'DSO138Studio-2.1.0-windows-x64.zip'
+$expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw -ErrorAction Stop) -split '\s+')[0]
+$actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash
+if ($actual -ne $expected) { throw 'Checksum mismatch. Download both files again.' }
+'SHA-256 verified'
+```
+
+Once the check passes, extract the entire ZIP into a new folder. Keep the DLLs and the `platforms` folder beside `DSO138Studio.exe`. Launch the executable to explore the demo trace. The portable package includes the Qt runtime.
+
+## Connect a scope to Studio
+
+Live view and remote settings require this project's USB-enabled companion firmware. The ordinary build leaves USB off. Review the [stock-board USB limitations](usb-hardware.md) before connecting. The older R6 firmware supports held downloads, Single and Repeat.
+
+1. Power the scope normally. Connect its USB data port to the PC, select the scope's COM port in Studio and choose **Connect**. The ST-Link virtual COM port belongs to the programmer.
+2. Press **OK** if the scope is in RUN. In **HOLD**, select **Download held** to inspect an existing record or **Start live** for successive captures. Choose **Auto** if you have no trigger signal.
+3. Use **Instrument → Scope settings** for the current timebase and trigger. Check **Capture history** for the settings stored with an earlier trace. Coupling and sensitivity follow the physical switches.
+4. Choose **File → Save capture** to keep a lossless record or **File → Export CSV** for analysis. To resume standalone operation, disconnect in Studio and return to RUN on the scope.
+
+The sample rate applies within one record. The PC update rate also depends on triggering, the capture duration and USB transfer time. There are gaps between records. See the [Studio guide](../host/windows/README.md#quick-start) and [connection troubleshooting](troubleshooting.md#windows-studio-cannot-connect-or-start-a-capture).
 
 ## Upgrade notes
 

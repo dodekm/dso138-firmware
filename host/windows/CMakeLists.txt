@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" DSO138_STUDIO_VERSION LIMIT_COUNT 1)
 project(DSO138Studio VERSION ${DSO138_STUDIO_VERSION} LANGUAGES CXX)
 
@@ -125,6 +126,11 @@ target_link_libraries(dso_ui
 dso_compile_options(dso_ui)
 
 qt_add_executable(DSO138Studio WIN32 src/main.cpp)
+if(WIN32)
+    enable_language(RC)
+    configure_file(src/version.rc.in version.rc @ONLY)
+    target_sources(DSO138Studio PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
+endif()
 target_link_libraries(DSO138Studio PRIVATE dso_ui)
 target_compile_definitions(DSO138Studio PRIVATE DSO138_STUDIO_VERSION="${PROJECT_VERSION}")
 dso_compile_options(DSO138Studio)

@@ -1,10 +1,25 @@
 # DSO138 Studio verification
 
-## Unreleased Studio interface and protocol checks
+## Studio 2.1.0
 
-The [engineering audit](../../docs/engineering-audit.md) covers the candidate
-built from the redesigned source. The existing version file still identifies
-the published series. No new release was created.
+The [engineering audit](../../docs/engineering-audit.md) covers the redesigned
+interface. The USB checks below used the application code at `df1e41e`.
+The 2.1.0 release adds version metadata to the Windows executable and
+retains the same application and protocol logic.
+
+### Portable Windows x64 package
+
+The 12 December 2026 release build used Qt 6.8.3 and MSVC 14.44.
+The ZIP contains 20 files, including the manifest. All 19 manifest hashes
+matched. The executable and all DLLs were x64. Both Windows file properties
+and `DSO138Studio.exe --version` reported 2.1.0.
+
+The extracted application opened its main window on the development PC
+with only Windows directories on PATH. It loaded Qt Core, Gui, Widgets,
+Serial Port and the Windows platform plugin from the extracted directory
+and exited normally. A clean Windows installation remains unverified.
+
+### Interface and protocol checks
 
 - A simulated firmware session checked fragmented I/O, settings, Single,
   held download, two subsequent captures and restoration on reconnect.

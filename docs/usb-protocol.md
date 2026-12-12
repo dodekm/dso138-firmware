@@ -193,10 +193,9 @@ records.
 
 ## Hardware smoke results
 
-Current Studio 2 checks cover settings readback, acknowledged writes,
-successive captures, raw data agreement between legacy and extended
-exports, session rollback and acquisition under USB traffic. See the
-[current bench results](../host/windows/VERIFICATION.md#reference-board-results).
+Studio 2.1.0 retains waveform protocol v1. The [redesigned window checks](../host/windows/VERIFICATION.md#reference-board-with-the-redesigned-window) cover consecutive settings edits, capture cancellation, live updates and reconnects. A write acknowledgement confirms the requested values. Studio waits for a fresh indication that the board is ready before allowing another edit.
+
+The [earlier Studio 2.0 bench results](../host/windows/VERIFICATION.md#reference-board-results) cover raw data agreement between legacy and extended exports, session rollback and acquisition under USB traffic.
 
 R6 live protocol smoke passed fragmented frames, exact duplicate replay, conflicting-ID rejection, bad-CRC rejection and resynchronization. Three verified restart/CDC handshakes reached INFO/STATUS readiness in 4.96–5.52 s including probe work. The R6 DTR test deasserted DTR with a frame lease active, closed/reopened CDC, observed `Stale` for the old lease token, recovered INFO/STATUS with no job, and exported the same held record with matching full metadata and RAW hash. This is a control-line/session-loss check; it does not test USB bus suspend/resume.
 

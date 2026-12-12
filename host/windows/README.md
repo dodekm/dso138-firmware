@@ -6,10 +6,11 @@ updates, and provides time-domain measurements, cursors, FFT analysis,
 capture history and export. The built-in demonstration trace works
 without a connected instrument.
 
-[Download the portable Windows x64 app](https://github.com/dodekm/dso138-firmware/releases/latest).
-
-This source tree includes the unreleased Studio interface. The portable
-release may use the earlier toolbar. Both use waveform protocol v1.
+[Download Studio 2.1.0 for Windows x64](https://github.com/dodekm/dso138-firmware/releases/tag/studio-v2.1.0)
+and the matching `.zip.sha256` file. In PowerShell, run
+`Get-FileHash .\DSO138Studio-2.1.0-windows-x64.zip -Algorithm SHA256`
+and compare the hash with the first 64 characters of the checksum file.
+Studio 2.1.0 uses waveform protocol v1.
 
 ## Quick start
 
@@ -83,7 +84,7 @@ The ordinary DSO138 firmware profile keeps the USB waveform interface disabled. 
 Legacy firmware such as R6 still supports held downloads, Single and
 Repeat. Studio detects whether the device supports current settings,
 remote writes and configured-trigger live acquisition. See
-[Verification](VERIFICATION.md) for evidence and current limitations.
+[Verification](https://github.com/dodekm/dso138-firmware/blob/studio-v2.1.0/host/windows/VERIFICATION.md) for evidence and current limitations.
 
 ## Build and package
 

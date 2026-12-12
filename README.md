@@ -1,23 +1,28 @@
-# DSO138 Oscilloscope Firmware
+# DSO138 Oscilloscope Firmware and Studio
 
-C++17 firmware for the JYE Tech DSO138 digital oscilloscope, built with STM32 HAL for the STM32F103C8T6 in STM32CubeIDE. This repository provides the application source, CubeIDE project, and practical documentation for owners and developers.
+Use the classic JYE Tech DSO138 as a standalone oscilloscope or inspect its captures on a Windows PC. This project includes C++17 firmware for the STM32F103C8T6, an STM32CubeIDE project and the source for DSO138 Studio.
 
-[User manual (PDF)](docs/manual/dso138-user-manual.pdf) · [Getting started](docs/getting-started.md) · [Build instructions](docs/building.md) · [Release readiness](docs/release-readiness.md) · [Compatibility](docs/compatibility.md) · [Trigger LED](docs/trigger-led.md)
+[User manual (PDF)](docs/manual/dso138-user-manual.pdf) · [Firmware setup](docs/getting-started.md) · [Studio guide](host/windows/README.md) · [Compatibility](docs/compatibility.md) · [Verification](docs/release-readiness.md)
 
-[Download the latest DSO138 Studio for Windows x64](https://github.com/dodekm/dso138-firmware/releases/latest)
+## Studio 2.1.0 for Windows
 
-Upgrading to v2.0.0? Review the changes to storage, timebases and measurement readouts in the [upgrade notes](docs/getting-started.md#upgrade-notes).
+[Download Studio 2.1.0 for Windows x64](https://github.com/dodekm/dso138-firmware/releases/download/studio-v2.1.0/DSO138Studio-2.1.0-windows-x64.zip) · [SHA-256](https://github.com/dodekm/dso138-firmware/releases/download/studio-v2.1.0/DSO138Studio-2.1.0-windows-x64.zip.sha256) · [Release notes](https://github.com/dodekm/dso138-firmware/releases/tag/studio-v2.1.0)
 
-USB is an opt-in stock-board experiment. The ordinary firmware build
-keeps it off. [DSO138 Studio](host/windows/README.md) provides a Windows
-workspace for current settings, remote controls, live waveform updates
-from successive captures, measurements, FFT and export. See the
-[USB setup](docs/usb-hardware.md) and
-[protocol](docs/usb-protocol.md) for the supported hardware and commands.
+[Verify the download](docs/getting-started.md#install-studio-on-windows), extract the whole ZIP and start `DSO138Studio.exe`. Try the cursors, switch to **Spectrum** or open a saved `.dso138` capture without connecting a scope.
 
-> **Before flashing:** the reference hardware is PCB **109-13800-00C**, **STM32F103C8T6** and **ILI9341**. Configure your own MCU identity using [Getting started](docs/getting-started.md). Other variants are unverified, and nominal readings require individual calibration.
+![DSO138 Studio 2.1.0 showing the offline demonstration waveform, measurements and capture history](docs/studio-2.1.0.png)
 
-## Features
+*Studio 2.1.0 running offline with its built-in demonstration signal.*
+
+With a [USB-enabled companion build](docs/usb-hardware.md), select the scope's COM port and choose **Connect**. Put the scope in **HOLD** to adjust the timebase and trigger, download a held trace or select **Start live**. Live view displays successive captures with gaps between records. **Freeze** keeps the displayed trace steady while capture history continues to update.
+
+Studio 2.1.0 keeps the main measurements below the plot. **Scope settings** shows the instrument's current values. **Capture history** shows the values recorded with each trace. Save a capture to reopen it later or export its samples and timing to CSV.
+
+## Standalone oscilloscope
+
+The firmware runs independently of Studio. USB is off by default and remains experimental on the stock board. The Windows ZIP contains the desktop application only.
+
+> **Before flashing**, check the PCB, MCU and display. The reference board uses **109-13800-00C**, **STM32F103C8T6** and **ILI9341**. [Configure your own MCU identity](docs/getting-started.md#3-set-your-own-board-identity) before building. Other variants are unverified. Calibrate each board individually.
 
 | Area | Included functionality |
 | --- | --- |
@@ -36,19 +41,21 @@ The [unreleased front-panel revision](docs/front-panel-review.md) uses 64,320 of
 
 On the revised panel, tap **SEL** once from Time for Trigger. **+** changes the mode and **−** toggles the edge. Tap **SEL** again for View, then **+** for Spectrum or **−** for Scope. Hold **SEL** to return to Time. See the [navigation map](docs/front-panel-ui.md) and [Spectrum design and bench results](docs/spectrum-design.md).
 
-## Quick start
+## Build the firmware
 
-1. Read [Getting started](docs/getting-started.md): identify the board, set its MCU UID and identity, and preserve the final settings/calibration Flash page when programming.
+1. Follow [Getting started](docs/getting-started.md) to identify the board and configure its MCU UID and identity. If upgrading from v1, review the [storage and feature changes](docs/getting-started.md#upgrade-notes) first.
 2. Follow [Building](docs/building.md) to import `firmware/` as an existing STM32CubeIDE project and build the Release configuration.
 3. Review [Compatibility](docs/compatibility.md) before using another board revision. For common startup and signal issues, see [Troubleshooting](docs/troubleshooting.md).
 
 The checked toolchain is STM32CubeIDE 2.2.0 with GNU Tools for STM32 14.3.rel1; the CubeMX configuration was generated with 6.18.1. Do not casually regenerate the `.ioc` file. It is maintained as the hardware design reference; regeneration would add the usual generated C entry/startup support and requires manual integration with this project's C++ startup and interrupt owners.
 
-The image is identity-bound and must be built for each MCU. The default source keeps USB disabled; the stock-bench profile is opt-in and is not an electrically qualified production configuration. No universal prebuilt image is provided. This source does not include JYE Tech binary firmware or DLO138 implementation code.
+Build a separate image for each MCU and preserve the final settings page when programming. This source does not include JYE Tech binary firmware or DLO138 implementation code.
 
 ## Documentation
 
 - [User manual (PDF)](docs/manual/dso138-user-manual.pdf) · [LaTeX source](docs/manual/dso138-user-manual.tex)
+- [Studio controls and build instructions](host/windows/README.md) · [Windows package and USB checks](host/windows/VERIFICATION.md)
+- [USB hardware](docs/usb-hardware.md) · [Waveform protocol v1](docs/usb-protocol.md)
 - [Architecture overview](docs/architecture.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)

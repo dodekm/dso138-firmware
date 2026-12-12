@@ -1,6 +1,8 @@
 # Release verification
 
-Studio 2.0.2 works with the companion firmware for the classic DSO138 PCB 109-13800-00C with an STM32F103C8T6 and ILI9341. Owners configure their board identity and build the firmware. USB is off by default. See the [Windows release](https://github.com/dodekm/dso138-firmware/releases/latest), [Studio audit](../host/windows/VERIFICATION.md#studio-202-audit) and [build instructions](building.md).
+Studio 2.1.0 uses waveform protocol v1 with the companion firmware for the classic DSO138 PCB 109-13800-00C with an STM32F103C8T6 and ILI9341. Owners configure their board identity and build the firmware. USB is off by default. See the [Windows release](https://github.com/dodekm/dso138-firmware/releases/tag/studio-v2.1.0), [Studio verification](../host/windows/VERIFICATION.md#studio-210) and [build instructions](building.md).
+
+The [portable Windows x64 package](../host/windows/VERIFICATION.md#portable-windows-x64-package) contains Studio and its runtime. Its SHA-256 is `0c46361f664ca947610deb8f78e167261632ffb71bd0b49d8a33dac624e69af1`. Follow the [download verification steps](getting-started.md#install-studio-on-windows) before extraction. The packaged app launched on the development PC. A clean Windows installation remains untested.
 
 The current [front-panel build and independent review](front-panel-review.md)
 supersede the 63,272-byte firmware in the [December engineering audit](engineering-audit.md).
