@@ -40,6 +40,20 @@ The firmware and Studio share the version-1 opcode and status code definitions i
 Golden request vector: `INFO`, request ID 1, empty payload is `44 53 01 01 01 00 00 00 24 7D 48 94`. The CRC is `94487D24` and is serialized least-significant byte first.
 
 All multi-byte payload integers are little-endian. Commands have one outstanding request at a time. The host must not send a new request until it receives the response to the previous one. If the response times out, retransmit the identical frame with the same ID; the device caches and replays the last response. Reusing that ID with different opcode or request bytes returns `Invalid` and does not repeat the operation. Request IDs must be nonzero and should advance for each new command.
+The candidate compares the opcode, length and every payload byte for
+a repeat of the last ID. Even a CRC collision cannot turn a changed
+request into a retry. Studio verifies the requested fields in a settings
+acknowledgement. On a mismatch it marks readback stale and reads settings
+again without repeating the write.
+
+An accepted edit can start a panel redraw after the reply is prepared.
+Bit 2 in the reply describes readiness at that instant. The next command
+can still encounter `Busy`. The current Studio source shows the applied
+values immediately and checks `GET_SETTINGS` before enabling another edit.
+It polls at 15 ms intervals while the same revision remains in HOLD and
+writes are unavailable. After 250 ms it uses the latest flags and resumes
+ordinary polling. A changed revision ends the wait. The transport's
+separate timeout still applies to an outstanding request.
 
 The parser accepts fragmented frames and retains coalesced bytes after processing one command. It reads no more than 16 transport bytes and processes no more than one command per foreground `step()`. Invalid magic is discarded with bounded resynchronization. Invalid version/length or CRC produces `Invalid` when an ID can be read; bad-CRC resynchronization advances one byte to find a later magic sequence. If the TX transport is busy, no more RX bytes are consumed and queued tail bytes remain intact.
 

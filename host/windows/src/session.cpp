@@ -43,7 +43,7 @@ void Session::setBusy(bool busy)
 bool Session::cancellable() const noexcept
 {
     return busy_ && state_ != State::ReadingSettings && state_ != State::ReadingLiveSettings &&
-           state_ != State::WritingSettings;
+           state_ != State::WritingSettings && state_ != State::WaitingForSettingsReady;
 }
 
 void Session::connectPort(QString portName)
@@ -175,8 +175,9 @@ void Session::onReadyRead()
     }
 
     exchangeTimer_.stop();
-    exchange_ = {};
-    handleReply(*reply);
+    // Retire the exchange before a reply handler can start another one.
+    // A settings acknowledgement must still match the exact submitted values.
+    handleReply(*reply, std::exchange(exchange_, {}));
 }
 
 void Session::onExchangeTimer()

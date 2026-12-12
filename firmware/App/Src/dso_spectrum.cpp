@@ -57,9 +57,9 @@ std::int32_t hann_q15(std::uint16_t phase) noexcept
 {
     const auto cosine = static_cast<std::int32_t>(dsp::fft_cosine_q15(phase));
     const auto numerator = 32768 - cosine;
-    auto coefficient = numerator / 2;
-    if ((numerator & 1) != 0 && (coefficient & 1) != 0) { ++coefficient; }
-    return coefficient;
+    // Nonnegative numerator. Add the low bit of the quotient before halving
+    // to round odd numerators to the nearest even coefficient.
+    return (numerator + ((numerator >> 1U) & 1)) >> 1U;
 }
 
 std::int32_t dbfs_from_log_power(std::uint32_t log_power, std::uint16_t bin) noexcept

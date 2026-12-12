@@ -15,7 +15,7 @@ namespace info_layout = usb_protocol_contract::info;
 namespace capture_job_layout = usb_protocol_contract::capture_job;
 
 // Validate the shared reply envelope before applying state-specific transitions.
-void Session::handleReply(const protocol::Reply &reply)
+void Session::handleReply(const protocol::Reply &reply, const Exchange &request)
 {
     if (reply.payload.isEmpty() || quint8(reply.payload[0]) != quint8(reply.status))
     {
@@ -27,7 +27,7 @@ void Session::handleReply(const protocol::Reply &reply)
         handleInfo(reply);
         return;
     }
-    if (state_ == State::ReadingSettings)
+    if (state_ == State::ReadingSettings || state_ == State::WaitingForSettingsReady)
     {
         handleSettings(reply);
         return;
@@ -44,7 +44,7 @@ void Session::handleReply(const protocol::Reply &reply)
     }
     if (state_ == State::WritingSettings)
     {
-        handleSettingsWrite(reply);
+        handleSettingsWrite(reply, request);
         return;
     }
 
@@ -134,18 +134,6 @@ void Session::handleReply(const protocol::Reply &reply)
 
     switch (state_)
     {
-    case State::Handshaking:
-        handleInfo(reply);
-        break;
-    case State::ReadingSettings:
-        handleSettings(reply);
-        break;
-    case State::ReadingLiveSettings:
-        handleLiveSettings(reply);
-        break;
-    case State::WritingSettings:
-        handleSettingsWrite(reply);
-        break;
     case State::CaptureAcknowledgement:
         if (reply.payload.size() != capture_job_layout::ReplyPayloadBytes)
         {
@@ -185,6 +173,13 @@ void Session::handleReply(const protocol::Reply &reply)
     case State::CancelCapture:
         handleCancel(reply);
         break;
+    // Handshake and settings replies return before capture processing.
+    // If dispatch changes, fail closed for an unexpected state.
+    case State::Handshaking:
+    case State::ReadingSettings:
+    case State::WaitingForSettingsReady:
+    case State::ReadingLiveSettings:
+    case State::WritingSettings:
     case State::Idle:
     case State::SeriesGap:
     case State::Disconnected:

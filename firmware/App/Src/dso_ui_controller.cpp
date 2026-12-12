@@ -53,8 +53,12 @@ void ScopeController::panel_update(const PanelUpdate& update, std::uint32_t now_
     }
     const auto prior_request = ui_.request_id();
     calibration_session_.physical_update(update);
-    acquisition_.physical_update(update);
+    const auto stopped = acquisition_.physical_update(update);
     ui_.physical_update(update);
+    if (stopped == AcquisitionStopResult::Failed) {
+        fail(UiControllerFault::Acquisition);
+        return;
+    }
     if (host_.request != 0U && ui_.request_id() != prior_request) { cancel_host_job(HostCaptureState::Cancelled); }
     buttons(update.buttons, now_ms);
     if (storage_.boot_waiting_input && update.ready && update.buttons.held == 0U &&
@@ -188,6 +192,11 @@ void ScopeController::fail(UiControllerFault reason) noexcept
     if (reason == UiControllerFault::Display) { static_cast<void>(ui_.take_actions()); }
 }
 
+// On the STM32 size build, folding arm into the foreground dispatcher
+// increases the linked image. Keep the hardware handoff out of that loop.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
 void ScopeController::arm(std::uint32_t request) noexcept
 {
     if (host_.request != request && host_.capture_state == HostCaptureState::Complete) { host_.capture_state = HostCaptureState::Cancelled; }
@@ -285,7 +294,12 @@ void ScopeController::begin_copy() noexcept
 
 void ScopeController::poll_acquisition() noexcept
 {
+    const auto before = acquisition_.capture_.state();
     acquisition_.poll();
+    // A slow sweep may spend seconds collecting samples after the edge.
+    // Queue the label change for the next service, outside the lease.
+    if (before == CaptureState::Armed && acquisition_.capture_.state() == CaptureState::Posttrigger &&
+        ui_.settings().mode != TriggerMode::Auto) { ui_.redraw(); }
     if (ui_.state() == UiRunState::Acquiring && acquisition_.state() == AcquisitionState::Fault) {
         fail(UiControllerFault::Acquisition); return;
     }
@@ -333,13 +347,19 @@ void ScopeController::begin_spectrum() noexcept
     processing_.work = UiWork::Spectrum;
 }
 
-void ScopeController::redraw() noexcept
+void ScopeController::redraw(bool controls_only) noexcept
 {
     const auto& frame = retained_frame_;
-    // Full label composition/reprojection is stopped-producer work. While a
-    // fast record is pending, keep drawing the already composed scene. A new
-    // record, HOLD/cancel or fault always requests a fresh composition.
-    if (acquisition_.state() == AcquisitionState::Running) { return; }
+    // A Normal or Single wait can last indefinitely. Refresh only the keys
+    // and acquisition state. Full projection and analysis wait for DMA stop.
+    if (acquisition_running() || (controls_only && screen_.cache_valid_ && processing_.work == UiWork::Idle)) {
+        if (!config_.rendering_enabled) { return; }
+        screen_.cancel();
+        screen_.view_.epoch = revision_;
+        format_controls();
+        processing_.work = screen_.begin_controls() ? UiWork::Rendering : UiWork::Idle;
+        return;
+    }
     if (processing_.work == UiWork::Copying || processing_.work == UiWork::Measuring) { return; }
     cancel_consumers();
     revision_ = next_panel_generation(revision_);
@@ -365,9 +385,9 @@ void ScopeController::redraw() noexcept
 void ScopeController::present() noexcept
 {
     format_scene();
+    format_controls();
     if (!config_.rendering_enabled) { processing_.work = UiWork::Idle; finish_presentation(); return; }
-    if (!screen_.begin_composed(dirty_labels_)) { fail(UiControllerFault::Display); return; }
-    dirty_labels_ = 0U;
+    if (!screen_.begin_composed()) { fail(UiControllerFault::Display); return; }
     processing_.work = UiWork::Rendering;
 }
 
@@ -415,6 +435,29 @@ void ScopeController::calibrate(const CalibrationRequest& request) noexcept
     } else if (request.command == CalibrationCommand::Install) {
         accepted = calibration_session_.install(ui_.physical(), *config_.calibration_bank);
     }
+    // Keep the operator in the reference loop. Never run, install or save on
+    // their behalf. A pending request may have outlived its original field.
+    if (ui_.focus_ == UiFocus::Calibration && !accepted &&
+        calibration_session_.state() == CalibrationSessionState::Failed) {
+        ui_.calibration_action_ = CalibrationAction::Begin;
+    } else if (accepted && ui_.focus_ == UiFocus::Calibration) {
+        switch (calibration_session_.state()) {
+        case CalibrationSessionState::FirstReference:
+        case CalibrationSessionState::SecondReference:
+        case CalibrationSessionState::ValidationReference:
+            ui_.focus_ = UiFocus::CalibrationReference;
+            break;
+        case CalibrationSessionState::Verified:
+            ui_.calibration_action_ = CalibrationAction::Install;
+            break;
+        case CalibrationSessionState::Installed:
+            if (storage_.status != UiStorageStatus::Disabled) { storage_.status = UiStorageStatus::Idle; }
+            ui_.storage_action_ = StorageAction::SaveCalibration;
+            ui_.focus_ = UiFocus::Storage;
+            break;
+        default: break;
+        }
+    }
     calibration_status_ = accepted ? UiCalibrationStatus::Updated : UiCalibrationStatus::Error;
     redraw();
 }
@@ -452,10 +495,16 @@ UiServiceResult ScopeController::service() noexcept
         result.work = processing_.work;
         return result;
     }
-    if (actions.arm) { arm(actions.request_id); }
-    else if (pending.arm && pending.request_id == ui_.request_id() &&
-             ui_.state() == UiRunState::ArmPending && !ui_.capture_inhibited()) { arm(pending.request_id); }
-    if ((pending.redraw || actions.redraw) && fault_ != UiControllerFault::Display) { redraw(); }
+    // Do not freeze a half-painted plot for the duration of a trigger wait.
+    // ArmPending survives foreground slices. A stop or setting change can
+    // still revoke it while the stopped renderer finishes the current view.
+    if (ui_.state() == UiRunState::ArmPending &&
+        (!config_.rendering_enabled || (processing_.work == UiWork::Idle && screen_.cache_valid_))) {
+        arm(ui_.request_id());
+    }
+    if ((pending.redraw || actions.redraw || pending.navigation) && fault_ != UiControllerFault::Display) {
+        redraw(!pending.redraw && !actions.redraw);
+    }
     const auto prior_blocks = acquisition_.statistics().blocks_committed;
     poll_acquisition();
     // A leased half has just been copied and processed. Give the next DMA
@@ -505,7 +554,11 @@ UiServiceResult ScopeController::service() noexcept
         // retain the larger stripe. Hardware polling guards remain unchanged.
         const auto pixels = static_cast<std::uint16_t>(acquisition_.state() == AcquisitionState::Running ? 16U : 64U);
         result.render = screen_.step(revision_, {pixels, 1U});
-        if (result.render.state == RenderState::Complete) { processing_.work = UiWork::Idle; finish_presentation(); }
+        if (result.render.state == RenderState::Complete) {
+            processing_.work = UiWork::Idle;
+            if (acquisition_running()) { result.render.completed = false; }
+            else { finish_presentation(); }
+        }
         else if (result.render.state != RenderState::Drawing) { fail(UiControllerFault::Display); }
     }
     result.work = processing_.work;

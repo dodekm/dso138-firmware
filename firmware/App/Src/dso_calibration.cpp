@@ -219,11 +219,13 @@ std::size_t CalibrationBank::export_record(std::uint8_t* output, std::size_t cap
 {
     if (board_identity_ == 0U || output == nullptr) { return 0U; }
     std::uint16_t count{};
-    for (const auto& entry : entries_) { if (entry.revision != 0U) { ++count; } }
+    bool wide{};
+    for (const auto& entry : entries_) {
+        if (entry.revision != 0U) { ++count; }
+        wide = wide || entry.profile.gain_shift != 0U;
+    }
     const auto size = HeaderBytes + std::size_t{count} * EntryBytes + 4U;
     if (capacity < size || overlaps(output, size, this, sizeof(*this))) { return 0U; }
-    bool wide{};
-    for (const auto& entry : entries_) { wide = wide || entry.profile.gain_shift != 0U; }
     output[0] = 'D'; output[1] = 'S'; output[2] = 'C'; output[3] = '1';
     binary::write_u16_le(output + 4U, wide ? 2U : 1U); binary::write_u16_le(output + 6U, count);
     binary::write_u64_le(output + 8U, board_identity_); binary::write_u32_le(output + 16U, next_revision_);

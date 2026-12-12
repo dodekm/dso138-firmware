@@ -60,6 +60,7 @@ QString periodicQuality(MeasurementFrequencyStatus status)
     case MeasurementFrequencyStatus::InvalidInput: return QStringLiteral("Invalid capture");
     case MeasurementFrequencyStatus::InvalidTiming: return QStringLiteral("Invalid sample timing");
     case MeasurementFrequencyStatus::Clipped: return QStringLiteral("ADC clipping · periodic readings unavailable");
+    case MeasurementFrequencyStatus::Grounded: return QStringLiteral("Input grounded · periodic readings unavailable");
     case MeasurementFrequencyStatus::TooFewCycles: return QStringLiteral("Too few complete cycles");
     case MeasurementFrequencyStatus::LowAmplitude: return QStringLiteral("Signal below periodic detection threshold");
     case MeasurementFrequencyStatus::TooFast: return QStringLiteral("Too few samples per period");
@@ -145,19 +146,17 @@ QString instrumentSettingsText(const protocol::Settings &s,
     const QString stale = availability == protocol::SettingsAvailability::Stale
                               ? QStringLiteral("STALE · last acknowledged readback\n")
                               : QString();
-    return stale + QStringLiteral("Run: %1 · state %2 · revision %3\nTimebase: %4 µs/div · sample rate %5\nTrigger: %6 · %7 · %8 ADC · position %9‰\nInput: %10 · %11/div · hardware switches read-only\nRemote writable: %12 · writes admissible: %13")
-                        .arg(runHold, state)
+    const auto runState = state == runHold ? state : QStringLiteral("%1 · %2").arg(runHold, state);
+    return stale + QStringLiteral("%1 · rev %2\n%3 · %4\n%5 · %6 · %7 ADC · %8%\n%9 · %10/div · physical switches\nWritable fields · %11\n%12")
+                        .arg(runState)
                         .arg(s.revision)
-                        .arg(s.timebaseMicrosecondsPerDivision)
-                        .arg(sampleRate)
+                        .arg(timebaseText(s.timebaseMicrosecondsPerDivision), sampleRate)
                         .arg(mode, edge)
                         .arg(s.triggerLevel)
-                        .arg(s.triggerPositionPermille)
-                        .arg(coupling)
-                        .arg(scaledVoltage(s.microvoltsPerDivision))
-                        .arg(writeSummary)
+                        .arg(s.triggerPositionPermille / 10.0, 0, 'f', 1)
+                        .arg(coupling, scaledVoltage(s.microvoltsPerDivision), writeSummary)
                         .arg((s.flags & protocol::settings_flags::WriteAdmissibleNow) != 0
-                                 ? QStringLiteral("yes")
-                                 : QStringLiteral("no"));
+                                 ? QStringLiteral("Settings writes allowed")
+                                 : QStringLiteral("Settings writes locked"));
 }
 } // namespace dso::window_format

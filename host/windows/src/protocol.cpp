@@ -2,6 +2,7 @@
 #include "dso_crc32.hpp"
 #include "dso_adc_contract.hpp"
 #include "dso_settings_contract.hpp"
+#include "dso_timebase_contract.hpp"
 #include "dso_usb_protocol_contract.hpp"
 #include "instrument_codes.hpp"
 #include "protocol_request_payload.hpp"
@@ -331,6 +332,13 @@ bool decodeSettings(const QByteArray &payload, Settings &settings, QString *erro
     settings.timebaseMicrosecondsPerDivision =
         wire_detail::read32(data + settings_layout::TimebaseMicrosecondsPerDivisionOffset);
 
+    const auto &classic = timebase_contract::ClassicMicrosecondsPerDivision;
+    if (settings.catalogueId == timebase_contract::ClassicCatalogueId &&
+        settings.timebaseIndex < classic.size() &&
+        settings.timebaseMicrosecondsPerDivision != classic[settings.timebaseIndex])
+    {
+        return failWithError(error, QStringLiteral("Timebase disagrees with the classic catalogue"));
+    }
     if ((settings.writableMask & settings_writable::ReservedMask) != 0 ||
         settings.uiState > instrument_code::code(instrument_code::UiState::Fault) ||
         (settings.flags & settings_flags::ReservedMask) != 0 || settings.catalogueCount == 0 ||

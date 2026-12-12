@@ -23,6 +23,7 @@ class QHBoxLayout;
 class QVBoxLayout;
 class QProgressBar;
 class QTabWidget;
+class QMenuBar;
 
 namespace dso
 {
@@ -109,8 +110,8 @@ class MainWindow final : public QMainWindow
 
     void buildUi();
     void applyStudioStyle();
-    QAction *buildMenus();
-    void buildAcquisitionControls(QVBoxLayout *root);
+    QAction *buildMenus(QMenuBar *menus);
+    void buildAcquisitionControls(QVBoxLayout *root, QMenuBar *menus);
     void buildAnalysisPanels(QVBoxLayout *root, QAction *cursors);
     void buildAnalysisViews(QHBoxLayout *content, QAction *cursors);
     QWidget *buildInstrumentCard();
@@ -171,6 +172,11 @@ class MainWindow final : public QMainWindow
     QAction *saveAction_{};
     QAction *exportAction_{};
     QAction *freezeAction_{};
+    QAction *fitAction_{};
+    QLabel *frequencyReadout_{};
+    QLabel *peakReadout_{};
+    QLabel *rmsReadout_{};
+    QLabel *dutyReadout_{};
     LiveDisplayState liveDisplay_{};
     std::vector<Record> history_;
     std::deque<PendingRecord> pendingHistory_;

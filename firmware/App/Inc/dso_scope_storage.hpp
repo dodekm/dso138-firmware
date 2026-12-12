@@ -50,7 +50,6 @@ private:
     std::array<std::uint8_t, SavedRecordHeaderBytes> header_;
     std::array<std::uint8_t, SavedRecordCalibrationMaximumBytes> calibration_;
     std::uint16_t offset_{};
-    std::uint16_t header_bytes_{};
     ScopeStorageState state_;
     ScopeStorageResult result_{ScopeStorageResult::None};
     ScopeStorageError error_{ScopeStorageError::None};

@@ -187,6 +187,22 @@ unsupported plans.
 
 #### Presentation and persistence
 
+The [front-panel map](front-panel-ui.md) follows the state transitions in
+`ScopeUi`. The debouncer qualifies keys, the model owns navigation and
+commands, and `ScopeController` owns the physical work. During a view change
+the model can stay in `ArmPending` for several foreground slices. An enabled
+display must finish an intact scene before the controller starts DMA. The
+controller uses the current request ID after processing cancellation and
+readiness. Stop, a changed Single setting or invalid input can revoke the
+request while the screen finishes. A host capture also requires idle HOLD.
+
+Focus changes can repaint just the control strips of an idle, valid scene.
+During capture only those strips and the acquisition status can update.
+The last complete plot remains on the LCD. The input state and the frozen
+record can therefore name different settings. The OK hint reflects the
+post-presentation state for Single and the restored local mode for a USB
+override. Time-domain measurements always use the retained samples.
+
 `dso_ui_text.cpp` composes labels and measurement text from controller state.
 Its file-local `ScreenTextBuilder` finalizes the terminator, stale suffix and
 dirty-range update at scope exit; each builder is kept within one label update.
@@ -231,6 +247,15 @@ cache and renderer bands; compile-time checks preserve the established bit
 allocation and one-to-one band mapping. `dso_scope_render.cpp` owns snapshot
 normalization, dirty-tile planning and scanline rasterization. The STM32 display
 adapter owns the display bus and bounded DMA transfers.
+
+The controller accumulates unfinished character ranges across cancelled
+control updates. Cancelling a plot job invalidates the cached image and
+forces a complete repair. The display work limit is one transfer per service,
+at most 16 pixels while sampling or 64 while stopped. A running producer that
+just committed a DMA block returns to polling before further LCD work. Only
+a completed capture presentation can release the frozen acquisition record.
+The sixteen 5 × 7 pictograms share the packed font and its compile-time
+row comparison. No LCD framebuffer is allocated on the MCU.
 
 #### USB
 

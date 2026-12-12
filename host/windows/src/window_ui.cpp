@@ -1,12 +1,11 @@
 #include "window.hpp"
+#include "studio_style.hpp"
 #include "spectrum_view.hpp"
 #include "trigger_controls.hpp"
 #include "waveform.hpp"
 
 #include <QAbstractItemView>
 #include <QAction>
-#include <QApplication>
-#include <QCloseEvent>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -16,6 +15,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenuBar>
+#include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
@@ -25,17 +25,57 @@
 #include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
-#include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
-#include <array>
-#include <cmath>
-#include <QStringList>
 
 namespace dso
 {
 namespace
 {
+using studio::Symbol;
+using studio::icon;
+
+QFrame *separator()
+{
+    auto *line = new QFrame;
+    line->setObjectName(QStringLiteral("rule"));
+    line->setFixedSize(1, 21);
+    return line;
+}
+
+QLabel *heading(const QString &text)
+{
+    auto *label = new QLabel(text);
+    label->setObjectName(QStringLiteral("section"));
+    return label;
+}
+
+// Keep long ADC and SI readouts within their column on compact windows.
+class Reading final : public QLabel
+{
+  public:
+    Reading() : QLabel(QStringLiteral("—"))
+    {
+        setObjectName(QStringLiteral("reading"));
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setFixedHeight(29);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        QFont digits = font();
+        digits.setPixelSize(std::clamp(width() / 7, 16, 23));
+        while (digits.pixelSize() > 10 && QFontMetrics(digits).horizontalAdvance(text()) > width())
+            digits.setPixelSize(digits.pixelSize() - 1);
+        painter.setFont(digits);
+        painter.setPen(palette().windowText().color());
+        painter.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter, text());
+    }
+};
+
 QFrame *card(QWidget *parent = nullptr)
 {
     auto *f = new QFrame(parent);
@@ -60,57 +100,22 @@ QLabel *valueLabel(const QString &text, QWidget *parent = nullptr)
 void MainWindow::buildUi()
 {
     applyStudioStyle();
-    QAction *cursors = buildMenus();
+    auto *menus = new QMenuBar;
+    QAction *cursors = buildMenus(menus);
     auto *central = new QWidget(this);
+    central->setObjectName(QStringLiteral("workspace"));
     setCentralWidget(central);
     auto *root = new QVBoxLayout(central);
-    root->setContentsMargins(14, 10, 14, 10);
-    root->setSpacing(10);
-    buildAcquisitionControls(root);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    buildAcquisitionControls(root, menus);
     buildAnalysisPanels(root, cursors);
     buildStatusBar();
 }
 
-void MainWindow::applyStudioStyle()
+QAction *MainWindow::buildMenus(QMenuBar *menus)
 {
-    setStyleSheet(QStringLiteral(R"QSS(
-        QMainWindow, QWidget { background:#111b2c; color:#dce7f2; font-family:"Segoe UI"; font-size:10pt; }
-        QMenuBar { background:#141f31; border-bottom:1px solid #293b52; padding:4px; }
-        QMenuBar::item { padding:6px 10px; border-radius:4px; } QMenuBar::item:selected,QMenu { background:#1b2a40; }
-        QMenu { border:1px solid #354a64; padding:5px; } QMenu::item { padding:6px 26px; } QMenu::item:selected { background:#2b4662; }
-        QLabel { background:transparent; }
-        QFrame#card { background:#172438; border:1px solid #293b52; border-radius:8px; }
-        QFrame#toolbar { background:#141f31; border-bottom:1px solid #293b52; }
-        QLabel#brand { font-size:16pt; font-weight:700; color:#f3f7fb; }
-        QLabel#caption { color:#93a9bf; font-size:9pt; }
-        QLabel#measureValue { color:#f3f7fb; font-size:12pt; font-weight:600; }
-        QLabel[metricValue="true"] { color:#f3f7fb; font-weight:600; }
-        QLabel#measurementQuality { color:#f4be7f; font-size:9pt; }
-        QTabWidget#analysisTabs::pane,QTabWidget#sidebarTabs::pane { border:0; }
-        QTabBar::tab { color:#aabbd0; background:#172438; border-bottom:2px solid #293b52; padding:6px 16px; }
-        QTabBar::tab:selected { color:#eef7ff; background:#20364d; border-bottom-color:#50d7e8; }
-        QTabBar::tab:hover { color:#eef7ff; background:#243b53; }
-        QLabel#statusBadge { border:1px solid #475b73; border-radius:10px; padding:4px 9px; color:#b8c6d4; font-size:8pt; font-weight:700; }
-        QLabel#statusBadge[connected="true"] { color:#9de4c5; border-color:#347b69; background:#173a38; }
-        QComboBox,QSpinBox,QDoubleSpinBox { background:#101a29; border:1px solid #354a64; border-radius:5px; padding:6px 8px; min-height:22px; }
-        QComboBox:focus,QSpinBox:focus,QDoubleSpinBox:focus { border-color:#50d7e8; }
-        QComboBox:disabled,QSpinBox:disabled,QDoubleSpinBox:disabled { color:#8296ac; border-color:#293b52; }
-        QPushButton { background:#22364e; border:1px solid #354e69; border-radius:5px; padding:7px 12px; font-weight:600; }
-        QPushButton:hover { background:#2a4661; } QPushButton:pressed { background:#172a3e; }
-        QPushButton:disabled { color:#63768b; background:#182538; border-color:#27384d; }
-        QPushButton[accent="primary"] { background:#087f91; border-color:#169db0; color:white; } QPushButton[accent="primary"]:hover { background:#0a91a3; }
-        QPushButton[accent="danger"] { color:#ffc3a5; border-color:#805044; }
-        QPushButton[accent]:disabled { color:#63768b; background:#182538; border-color:#27384d; }
-        QProgressBar { background:#101a29; border:0; border-radius:4px; text-align:center; color:#b9c9d9; height:8px; }
-        QProgressBar::chunk { background:#50d7e8; border-radius:4px; }
-        QStatusBar { background:#101a29; color:#91a5ba; border-top:1px solid #293b52; }
-        QScrollBar:vertical { background:#111b2c; width:9px; } QScrollBar::handle:vertical { background:#354a64; border-radius:4px; }
-    )QSS"));
-}
-
-QAction *MainWindow::buildMenus()
-{
-    auto *file = menuBar()->addMenu(QStringLiteral("&File"));
+    auto *file = menus->addMenu(QStringLiteral("&File"));
     openAction_ = file->addAction(QStringLiteral("&Open capture…"));
     openAction_->setShortcut(QKeySequence::Open);
     connect(openAction_, &QAction::triggered, this, &MainWindow::chooseOpen);
@@ -128,10 +133,10 @@ QAction *MainWindow::buildMenus()
     auto *exitAction = file->addAction(QStringLiteral("E&xit"));
     exitAction->setShortcut(QKeySequence::Quit);
     connect(exitAction, &QAction::triggered, this, &QWidget::close);
-    auto *view = menuBar()->addMenu(QStringLiteral("&View"));
-    auto *fitAction = view->addAction(QStringLiteral("Fit waveform"));
-    fitAction->setShortcut(QKeySequence(QStringLiteral("F")));
-    connect(fitAction, &QAction::triggered, this, [this] {
+    auto *view = menus->addMenu(QStringLiteral("&View"));
+    fitAction_ = view->addAction(QStringLiteral("Fit waveform"));
+    fitAction_->setShortcut(QKeySequence(QStringLiteral("F")));
+    connect(fitAction_, &QAction::triggered, this, [this] {
         if (plot_)
             plot_->fit();
     });
@@ -155,70 +160,72 @@ QAction *MainWindow::buildMenus()
     return cursors;
 }
 
-void MainWindow::buildAcquisitionControls(QVBoxLayout *root)
+void MainWindow::buildAcquisitionControls(QVBoxLayout *root, QMenuBar *menus)
 {
     auto *top = new QFrame;
-    top->setObjectName(QStringLiteral("toolbar"));
+    top->setObjectName(QStringLiteral("header"));
     auto *topLayout = new QHBoxLayout(top);
     topLayout->setContentsMargins(12, 8, 12, 8);
     topLayout->setSpacing(8);
+    auto *mark = new QLabel;
+    mark->setPixmap(icon(Symbol::Scope).pixmap(28));
+    topLayout->addWidget(mark);
     auto *brand = new QLabel(QStringLiteral("DSO138 Studio"));
     brand->setObjectName(QStringLiteral("brand"));
     topLayout->addWidget(brand);
     topLayout->addSpacing(12);
+    topLayout->addWidget(separator());
+    topLayout->addWidget(menus);
+    topLayout->addStretch();
     linkState_ = new QLabel(QStringLiteral("OFFLINE"));
     linkState_->setObjectName(QStringLiteral("statusBadge"));
     topLayout->addWidget(linkState_);
-    topLayout->addStretch();
     ports_ = new QComboBox;
     ports_->setObjectName(QStringLiteral("portSelector"));
-    ports_->setMinimumWidth(160);
+    ports_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    ports_->setMinimumContentsLength(16);
+    ports_->setMaximumWidth(260);
     ports_->setToolTip(QStringLiteral("Select the scope serial port"));
     topLayout->addWidget(ports_);
-    auto *refresh = new QPushButton(QStringLiteral("↻"));
+    auto *refresh = new QPushButton(icon(Symbol::Refresh), QString());
     refresh->setObjectName(QStringLiteral("refreshPorts"));
     refresh->setToolTip(QStringLiteral("Refresh serial ports"));
     refresh->setAccessibleName(QStringLiteral("Refresh ports"));
-    refresh->setFixedWidth(38);
+    refresh->setFixedWidth(34);
     topLayout->addWidget(refresh);
     connect(refresh, &QPushButton::clicked, this, &MainWindow::refreshPorts);
     connect(ports_, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this](int) { updateControls(); });
     connect_ = new QPushButton(QStringLiteral("Connect"));
     connect_->setObjectName(QStringLiteral("connectButton"));
+    connect_->setProperty("accent", "primary");
     topLayout->addWidget(connect_);
     connect(connect_, &QPushButton::clicked, this, &MainWindow::toggleConnection);
     root->addWidget(top);
-    auto *actions = card();
+    auto *actions = new QFrame;
+    actions->setObjectName(QStringLiteral("transport"));
     auto *actionLayout = new QHBoxLayout(actions);
     actionLayout->setContentsMargins(12, 8, 12, 8);
     actionLayout->setSpacing(8);
-    auto *section = caption(QStringLiteral("ACQUIRE"));
-    actionLayout->addWidget(section);
-    actionLayout->addSpacing(7);
-    download_ = new QPushButton(QStringLiteral("Download held"));
+    download_ = new QPushButton(icon(Symbol::Download), QStringLiteral("Download held"));
     download_->setObjectName(QStringLiteral("downloadButton"));
-    actionLayout->addWidget(download_);
     connect(download_, &QPushButton::clicked, this, [this] {
         replaceOnNextFrame_ = true;
         beginOperation(QStringLiteral("Downloading held capture…"));
         session_.downloadHeld();
     });
-    single_ = new QPushButton(QStringLiteral("Single"));
+    single_ = new QPushButton(icon(Symbol::Single), QStringLiteral("Single"));
     single_->setObjectName(QStringLiteral("singleButton"));
-    single_->setProperty("accent", "primary");
-    actionLayout->addWidget(single_);
     connect(single_, &QPushButton::clicked, this, [this] {
         replaceOnNextFrame_ = true;
         beginOperation(QStringLiteral("Waiting for single capture…"));
         session_.captureSingle(timeoutSeconds_->value() * 1000);
     });
-    series_ = new QPushButton(QStringLiteral("Repeat singles…"));
+    series_ = new QPushButton(icon(Symbol::Repeat), QStringLiteral("Repeat…"));
     series_->setObjectName(QStringLiteral("repeatButton"));
     series_->setToolTip(QStringLiteral("Request a bounded series of separate legacy Single captures"));
-    actionLayout->addWidget(series_);
     connect(series_, &QPushButton::clicked, this, &MainWindow::configureSeries);
-    live_ = new QPushButton(QStringLiteral("Start live"));
+    live_ = new QPushButton(icon(Symbol::Play), QStringLiteral("Start live"));
     live_->setObjectName(QStringLiteral("liveButton"));
     live_->setProperty("accent", "primary");
     live_->setToolTip(QStringLiteral("Repeated successive captures using the scope's selected Auto, Normal, or Single trigger mode"));
@@ -231,9 +238,14 @@ void MainWindow::buildAcquisitionControls(QVBoxLayout *root)
         replaceOnNextFrame_ = true;
         session_.startLive(timeoutSeconds_->value() * 1000);
     });
-    cancel_ = new QPushButton(QStringLiteral("Cancel"));
+    cancel_ = new QPushButton(icon(Symbol::Cancel), QStringLiteral("Cancel"));
     cancel_->setObjectName(QStringLiteral("cancelButton"));
     cancel_->setProperty("accent", "danger");
+    actionLayout->addWidget(live_);
+    actionLayout->addWidget(single_);
+    actionLayout->addWidget(series_);
+    actionLayout->addWidget(download_);
+    actionLayout->addWidget(separator());
     actionLayout->addWidget(cancel_);
     connect(cancel_, &QPushButton::clicked, &session_, &Session::cancel);
     progress_ = new QProgressBar;
@@ -242,9 +254,8 @@ void MainWindow::buildAcquisitionControls(QVBoxLayout *root)
     progress_->setRange(0, 1);
     progress_->setValue(0);
     progress_->setFormat(QStringLiteral("Ready"));
-    actionLayout->addWidget(progress_);
     actionLayout->addStretch();
-    auto *timeoutLabel = caption(QStringLiteral("TIMEOUT"));
+    auto *timeoutLabel = caption(QStringLiteral("Timeout"));
     timeoutSeconds_ = new QSpinBox;
     timeoutSeconds_->setObjectName(QStringLiteral("captureTimeout"));
     timeoutSeconds_->setRange(1, 600);
@@ -256,22 +267,17 @@ void MainWindow::buildAcquisitionControls(QVBoxLayout *root)
     actionLayout->addWidget(timeoutLabel);
     actionLayout->addWidget(timeoutSeconds_);
     root->addWidget(actions);
-    auto *liveActions = card();
-    auto *liveLayout = new QHBoxLayout(liveActions);
-    liveLayout->setContentsMargins(10, 6, 10, 6);
-    liveLayout->setSpacing(9);
-    liveLayout->addWidget(live_);
-    auto *guidance = caption(QStringLiteral(
-        "Successive captures · selected trigger mode · HOLD required · no continuous sample stream"));
-    guidance->setObjectName(QStringLiteral("holdGuidance"));
-    liveLayout->addWidget(guidance, 1);
-    root->addWidget(liveActions);
+    QWidget::setTabOrder(connect_, live_);
+    QWidget::setTabOrder(live_, single_);
+    QWidget::setTabOrder(single_, series_);
+    QWidget::setTabOrder(series_, download_);
+    QWidget::setTabOrder(download_, cancel_);
 }
 
 void MainWindow::buildAnalysisPanels(QVBoxLayout *root, QAction *cursors)
 {
     auto *content = new QHBoxLayout;
-    content->setSpacing(10);
+    content->setSpacing(0);
     root->addLayout(content, 1);
     buildAnalysisViews(content, cursors);
 
@@ -280,8 +286,7 @@ void MainWindow::buildAnalysisPanels(QVBoxLayout *root, QAction *cursors)
     sidebarTabs->setAccessibleName(QStringLiteral("Instrument and measurements panels"));
     sidebarTabs->setDocumentMode(true);
     sidebarTabs->tabBar()->setDrawBase(false);
-    sidebarTabs->setMinimumWidth(245);
-    sidebarTabs->setMaximumWidth(325);
+    sidebarTabs->setFixedWidth(284);
     content->addWidget(sidebarTabs);
     const auto sidebarPage = [sidebarTabs](const QString &title, const QString &id) {
         auto *scroll = new QScrollArea;
@@ -290,9 +295,10 @@ void MainWindow::buildAnalysisPanels(QVBoxLayout *root, QAction *cursors)
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         auto *page = new QWidget;
+        page->setObjectName(QStringLiteral("rail"));
         auto *layout = new QVBoxLayout(page);
-        layout->setContentsMargins(0, 4, 4, 0);
-        layout->setSpacing(9);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
         scroll->setWidget(page);
         sidebarTabs->addTab(scroll, title);
         return layout;
@@ -320,10 +326,58 @@ void MainWindow::buildAnalysisViews(QHBoxLayout *content, QAction *cursors)
     plots_->setAccessibleName(QStringLiteral("Capture analysis views"));
     plots_->setDocumentMode(true);
     plots_->tabBar()->setDrawBase(false);
-    plots_->addTab(plot_, QStringLiteral("&Waveform"));
-    plots_->addTab(spectrum_, QStringLiteral("&Spectrum"));
-    content->addWidget(plots_, 1);
-    connect(plots_, &QTabWidget::currentChanged, this, [this] {
+    plots_->addTab(plot_, icon(Symbol::Waveform), QStringLiteral("&Waveform"));
+    plots_->addTab(spectrum_, icon(Symbol::Spectrum), QStringLiteral("&Spectrum"));
+    auto *tools = new QFrame;
+    tools->setObjectName(QStringLiteral("plotTools"));
+    auto *toolsLayout = new QHBoxLayout(tools);
+    toolsLayout->setContentsMargins(0, 0, 6, 4);
+    toolsLayout->setSpacing(2);
+    const auto tool = [toolsLayout](QAction *action, Symbol symbol, const QString &title) {
+        auto *button = new QToolButton;
+        action->setIconText(title);
+        action->setIcon(icon(symbol));
+        button->setDefaultAction(action);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        toolsLayout->addWidget(button);
+    };
+    tool(fitAction_, Symbol::Fit, QStringLiteral("Fit"));
+    tool(cursors, Symbol::Cursors, QStringLiteral("Cursors"));
+    tool(freezeAction_, Symbol::Freeze, QStringLiteral("Freeze"));
+    plots_->setCornerWidget(tools);
+
+    auto *analysis = new QVBoxLayout;
+    analysis->setSpacing(0);
+    analysis->addWidget(plots_, 1);
+    auto *band = new QFrame;
+    band->setObjectName(QStringLiteral("readouts"));
+    auto *values = new QHBoxLayout(band);
+    values->setContentsMargins(14, 8, 8, 8);
+    values->setSpacing(12);
+    const auto reading = [values](const QString &title) {
+        if (values->count())
+            values->addWidget(separator());
+        auto *column = new QVBoxLayout;
+        column->setSpacing(1);
+        column->addWidget(heading(title));
+        auto *value = new Reading;
+        value->setAccessibleName(title);
+        column->addWidget(value);
+        values->addLayout(column, 1);
+        return value;
+    };
+    frequencyReadout_ = reading(QStringLiteral("FREQUENCY"));
+    peakReadout_ = reading(QStringLiteral("PEAK TO PEAK"));
+    rmsReadout_ = reading(QStringLiteral("TOTAL RMS"));
+    dutyReadout_ = reading(QStringLiteral("DUTY CYCLE"));
+    analysis->addWidget(band);
+    content->addLayout(analysis, 1);
+    connect(plots_, &QTabWidget::currentChanged, this, [this, cursors] {
+        plots_->setProperty("spectral", plots_->currentWidget() == spectrum_);
+        plots_->tabBar()->style()->unpolish(plots_->tabBar());
+        plots_->tabBar()->style()->polish(plots_->tabBar());
+        fitAction_->setEnabled(plots_->currentWidget() == plot_);
+        cursors->setEnabled(plots_->currentWidget() == plot_);
         if (plots_->currentWidget() != spectrum_ || !records_)
             return;
         const int selected = records_->currentIndex();
@@ -341,18 +395,22 @@ QWidget *MainWindow::buildInstrumentCard()
     auto *instrumentCard = card();
     auto *ic = new QVBoxLayout(instrumentCard);
     ic->setContentsMargins(12, 10, 12, 10);
-    ic->addWidget(caption(QStringLiteral("CURRENT INSTRUMENT SETTINGS")));
+    ic->setSpacing(9);
+    ic->addWidget(heading(QStringLiteral("SCOPE SETTINGS")));
     instrumentSettings_ = caption(QStringLiteral("Offline · settings not available"));
     instrumentSettings_->setObjectName(QStringLiteral("currentInstrumentSettings"));
     instrumentSettings_->setWordWrap(true);
     ic->addWidget(instrumentSettings_);
     auto *timebaseRow = new QHBoxLayout;
-    timebaseRow->addWidget(caption(QStringLiteral("Timebase")));
-    timebaseRow->addStretch();
+    auto *timebaseLabel = caption(QStringLiteral("Timebase"));
+    timebaseLabel->setFixedWidth(90);
+    timebaseRow->addWidget(timebaseLabel);
     timebaseControl_ = new QComboBox;
     timebaseControl_->setObjectName(QStringLiteral("instrumentTimebase"));
     timebaseControl_->setAccessibleName(QStringLiteral("Instrument timebase"));
     timebaseControl_->addItem(QStringLiteral("Unavailable"));
+    timebaseControl_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    timebaseLabel->setBuddy(timebaseControl_);
     timebaseRow->addWidget(timebaseControl_, 1);
     ic->addLayout(timebaseRow);
     connect(timebaseControl_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
@@ -368,13 +426,15 @@ QWidget *MainWindow::buildInstrumentCard()
         session_.setTimebase(index);
     });
     auto *modeRow = new QHBoxLayout;
-    modeRow->addWidget(caption(QStringLiteral("Trigger mode")));
-    modeRow->addStretch();
+    auto *modeLabel = caption(QStringLiteral("Trigger mode"));
+    modeLabel->setFixedWidth(90);
+    modeRow->addWidget(modeLabel);
     triggerModeControl_ = new QComboBox;
     triggerModeControl_->setObjectName(QStringLiteral("instrumentTriggerMode"));
     triggerModeControl_->setAccessibleName(QStringLiteral("Instrument trigger mode"));
     triggerModeControl_->addItem(QStringLiteral("Unavailable"));
     triggerModeControl_->setCurrentIndex(0);
+    modeLabel->setBuddy(triggerModeControl_);
     modeRow->addWidget(triggerModeControl_, 1);
     ic->addLayout(modeRow);
     connect(triggerModeControl_, qOverload<int>(&QComboBox::currentIndexChanged), this,
@@ -395,6 +455,10 @@ QWidget *MainWindow::buildInstrumentCard()
     ic->addWidget(triggerControls_);
     connect(triggerControls_, &TriggerControls::triggerRequested, &session_, &Session::setTrigger);
     connect(triggerControls_, &TriggerControls::holdRequested, &session_, &Session::holdLocalRun);
+    auto *guidance = caption(QStringLiteral("Use HOLD to start live acquisition. There are gaps between records."));
+    guidance->setObjectName(QStringLiteral("holdGuidance"));
+    guidance->setWordWrap(true);
+    ic->addWidget(guidance);
     return instrumentCard;
 }
 
@@ -403,8 +467,10 @@ QWidget *MainWindow::buildCaptureCard()
     auto *recordCard = card();
     auto *rc = new QVBoxLayout(recordCard);
     rc->setContentsMargins(12, 10, 12, 10);
-    rc->addWidget(caption(QStringLiteral("CAPTURE")));
+    rc->setSpacing(9);
+    rc->addWidget(heading(QStringLiteral("CAPTURE HISTORY")));
     records_ = new QComboBox;
+    records_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     records_->view()->installEventFilter(this);
     records_->setObjectName(QStringLiteral("captureSelector"));
     rc->addWidget(records_);
@@ -419,12 +485,21 @@ QWidget *MainWindow::buildCaptureCard()
     });
     source_ = caption(QStringLiteral("No capture selected"));
     source_->setObjectName(QStringLiteral("captureSource"));
+    source_->setTextFormat(Qt::PlainText);
     source_->setWordWrap(true);
     rc->addWidget(source_);
-    recordInfo_ = caption(QStringLiteral("—"));
+    auto *details = new QHBoxLayout;
+    auto *keys = new QLabel(QStringLiteral(
+        "Sample rate\nEpoch\nTrigger\nTimebase\nLevel\nTrigger sample\nPre-trigger\nHost interval"));
+    keys->setObjectName(QStringLiteral("captureFields"));
+    details->addWidget(keys);
+    recordInfo_ = new QLabel;
     recordInfo_->setObjectName(QStringLiteral("captureMetadata"));
-    recordInfo_->setWordWrap(true);
-    rc->addWidget(recordInfo_);
+    recordInfo_->setTextFormat(Qt::PlainText);
+    recordInfo_->setAlignment(Qt::AlignRight | Qt::AlignTop);
+    recordInfo_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    details->addWidget(recordInfo_, 1);
+    rc->addLayout(details);
     return recordCard;
 }
 
@@ -434,7 +509,7 @@ QWidget *MainWindow::buildMeasurementCard()
     auto *mc = new QVBoxLayout(measureCard);
     mc->setContentsMargins(12, 10, 12, 10);
     mc->setSpacing(5);
-    mc->addWidget(caption(QStringLiteral("MEASUREMENTS")));
+    mc->addWidget(heading(QStringLiteral("CAPTURE MEASUREMENTS")));
     analysisLabels_.calibration = caption(QStringLiteral("—"));
     analysisLabels_.calibration->setAccessibleName(QStringLiteral("Capture calibration"));
     analysisLabels_.calibration->setWordWrap(true);
@@ -494,6 +569,7 @@ QWidget *MainWindow::buildMeasurementCard()
 void MainWindow::buildStatusBar()
 {
     status_ = new QLabel(QStringLiteral("Ready"));
+    status_->setTextFormat(Qt::PlainText);
     status_->setObjectName(QStringLiteral("statusMessage"));
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     statusBar()->addWidget(status_, 1);
@@ -503,9 +579,10 @@ void MainWindow::buildStatusBar()
         "Host record delivery rate and interval. The epoch step identifies device sequence changes; "
         "it does not count dropped USB records or missing ADC samples."));
     statusBar()->addPermanentWidget(liveTiming_);
-    liveTiming_->hide();}
-
-
+    liveTiming_->hide();
+    statusBar()->addPermanentWidget(progress_);
+    progress_->setFixedHeight(18);
+}
 
 void MainWindow::configureSeries()
 {

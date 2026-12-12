@@ -41,6 +41,14 @@ static_assert(DmaHalfSamples == 512U &&
               sizeof(detail::ScopePresets)/sizeof(detail::ScopePresets[0]) == ScopeTimebaseCount,
               "Timer presets require the current fixed capture profile");
 
+static_assert([] {
+    for (auto preset : detail::ScopePresets) {
+        const auto ticks = (std::uint64_t{preset.prescaler} + 1U) * (preset.period + 1U);
+        if (ticks * DmaHalfSamples >= counter_contract::U32HalfRange) { return false; }
+    }
+    return true;
+}(), "DMA half-ring time must fit the unambiguous counter interval");
+
 bool settings_valid(const FrameMetadata& metadata, const ProjectionSettings& view) noexcept
 {
     const auto& timing = metadata.timing;
@@ -97,11 +105,9 @@ bool plan_scope_timebase(std::uint8_t index, ScopeTimebasePlan& out) noexcept
 {
     if (index >= ScopeTimebaseCount) { return false; }
     // Generated from the original exact factor search, including its lower-PSC
-    // tie rule. The catalogue comparison above rejects stale generated data.
+    // tie rule. The compile-time checks above cover the catalogue and counter bounds.
     const auto pair = detail::ScopePresets[index];
     const auto divider = (std::uint32_t{pair.prescaler}+1U) * (std::uint32_t{pair.period}+1U);
-    if (std::uint64_t{divider} * DmaHalfSamples >=
-        std::uint64_t{counter_contract::U32HalfRange}) { return false; }
     out = ScopeTimebasePlan{{pair.prescaler,pair.period,72000000U,divider,12000000U,46U},
                             ScopeTimebaseSupport::CircularDma};
     return true;
@@ -151,7 +157,7 @@ bool WaveformProjector::begin(const std::uint16_t* samples, std::uint16_t count,
         (calibration.kind != CalibrationKind::Unavailable && !calibration_valid(calibration))) { return false; }
     for (auto& column : output.columns) { column = ProjectionColumn{}; }
     output.width = view.width; output.height = view.height;
-    output.interpolated = false; output.raw_codes = calibration.kind == CalibrationKind::Unavailable;
+    output.visible = false; output.interpolated = false; output.raw_codes = calibration.kind == CalibrationKind::Unavailable;
     samples_ = samples; count_ = count; pretrigger_ = metadata.capture.pretrigger;
     physical_microvolts_per_div_ = metadata.physical.microvolts_per_div;
     timer_hz_ = metadata.timing.timer_hz; divider_ = metadata.timing.divider;
@@ -209,6 +215,7 @@ void WaveformProjector::merge(std::uint16_t column, std::int32_t y) noexcept
 {
     auto& result = output_->columns[column];
     const bool clipped = y < 0 || y >= view_.height;
+    if (!clipped) { output_->visible = true; }
     const auto bounded = static_cast<std::int16_t>(std::clamp<std::int32_t>(y,0,static_cast<std::int32_t>(view_.height)-1));
     if (!result.valid) { result.top = bounded; result.bottom = bounded; result.valid = true; }
     else { result.top = std::min(result.top,bounded); result.bottom = std::max(result.bottom,bounded); }

@@ -1,4 +1,4 @@
-% DSO138 user manual. Compile with pdfLaTeX twice; no external images required.
+% DSO138 user manual. Compile with pdfLaTeX twice; keep screens/ beside this source.
 \documentclass[10pt,a4paper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -27,7 +27,7 @@
 \definecolor{trace}{HTML}{FFE15C}
 \hypersetup{pdftitle={DSO138 Oscilloscope User Manual},
   pdfauthor={DSO138 Firmware Project},
-  pdfsubject={Operating guide for DSO138 firmware 2.0.0},
+  pdfsubject={Operating guide for DSO138 firmware and Studio},
   colorlinks=true,linkcolor=teal,urlcolor=teal,bookmarksopen=true}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{5pt}
@@ -45,7 +45,7 @@
 \fancyhf{}
 \fancyhead[L]{\small\bfseries\color{navy}DSO138}
 \fancyhead[R]{\small\color{muted}USER MANUAL}
-\fancyfoot[L]{\footnotesize\color{muted}Manual 2.0 \enspace|\enspace Firmware 2.0.0}
+\fancyfoot[L]{\footnotesize\color{muted}Manual 2.2 \enspace|\enspace DSO138}
 \fancyfoot[R]{\footnotesize\color{muted}\thepage\,/\,\pageref*{LastPage}}
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0pt}
@@ -62,38 +62,10 @@
   {\color{muted}\pageref*{#1}}}
 \newcommand{\screenfigure}{%
   \begin{center}
-  \begin{tikzpicture}[x=0.41mm,y=-0.41mm,font=\sffamily]
-    \fill[navy,rounded corners=2mm] (-3,-3) rectangle (323,243);
-    \fill[black] (0,0) rectangle (320,240);
-    \node[anchor=west,text=white,font=\ttfamily\scriptsize] at (3,6) {HOLD};
-    \node[anchor=east,text=cyan,font=\ttfamily\scriptsize] at (314,6) {NOM};
-    \node[anchor=west,text=white,font=\ttfamily\scriptsize] at (3,17) {DC 1.0V/div};
-    \node[anchor=east,text=cyan,font=\ttfamily\scriptsize] at (307,17) {1.0ms/div};
-    \draw[cyan,line width=0.6pt] (181,22)--(310,22);
-    \node[anchor=west,text=white,font=\ttfamily\scriptsize] at (3,28) {AUTO R C2048 TRIG};
-    \node[anchor=east,text=white,font=\ttfamily\scriptsize] at (308,28) {102.3kS/s};
-    \foreach \xx in {28,56,...,308}{\draw[gray!55,densely dotted,line width=0.25pt] (\xx,34)--(\xx,210);}
-    \foreach \yy in {34,56,...,210}{\draw[gray!55,densely dotted,line width=0.25pt] (28,\yy)--(308,\yy);}
-    \draw[gray!70,line width=0.4pt] (28,122)--(308,122) (168,34)--(168,210);
-    \draw[orange,dashed,line width=0.5pt] (168,34)--(168,210);
-    \draw[orange,dashed,line width=0.5pt] (28,163)--(308,163);
-    \fill[orange] (165,31)--(171,31)--(168,36)--cycle;
-    \fill[orange] (313,160)--(307,163)--(313,166)--cycle;
-    \draw[cyan,dotted,line width=0.6pt] (28,166)--(308,166);
-    \fill[cyan] (23,163)--(29,166)--(23,169)--cycle;
-    \node[anchor=east,text=cyan,font=\ttfamily\tiny] at (22,160) {0V};
-    \foreach \start in {28,56,...,280}{
-      \draw[trace,line width=1pt] (\start,166)--(\start,93.4)
-        --++(14,0)--++(0,72.6)--++(14,0);
-    }
-    \node[anchor=west,text=white,font=\ttfamily\tiny] at (3,216) {F 1000.0Hz RMS 2.33V PP 3.30V};
-    \fill[teal!45!black] (0,222) rectangle (320,231);
-    \node[anchor=west,text=cyan,font=\ttfamily\tiny] at (3,226) {NEXT TIME 1.0ms/div};
-    \node[anchor=west,text=white,font=\ttfamily\tiny] at (3,237) {Hold SEL: Timebase  +/- select  OK run/hold};
-  \end{tikzpicture}
-
-  {\footnotesize\color{muted}Illustrative layout, not a screenshot or a measured record.}
+  \includegraphics[width=108mm]{screens/twoperiods.png}\par
+  {\footnotesize\color{muted}Firmware simulation. A held 500\,$\mu$s/div record viewed at 200\,$\mu$s/div.}
   \end{center}}
+
 \begin{document}
 \fontsize{10.3pt}{13.5pt}\selectfont
 \thispagestyle{empty}
@@ -145,8 +117,8 @@
 \end{minipage}
 \vfill
 {\small\color{muted}
-  Manual revision 2.0 \enspace|\enspace 3 November 2026\par
-Firmware 2.0.0 source (UID-configured build required)\par
+  Manual revision 2.2 \enspace|\enspace 12 December 2026\par
+Front-panel revision, software tested. Board identity required for a configured build.\par
 Intended hardware: PCB 109-13800-00C, STM32F103C8T6, ILI9341 display.\par
 This guide describes the implemented controls and functions.
 Nominal readings are not a calibration certificate.}
@@ -163,16 +135,18 @@ This operating guide assumes a correctly configured firmware image. Set your MCU
 \begin{enumerate}
 \item Connect the onboard test output to the signal input.
 \item Set the physical coupling switch to DC, base sensitivity to 1 V/div, and multiplier to \(\times1\).
-\item Press \key{SEL} until Timebase is selected. Use \key{+}/\key{\char45} to select 1 ms/div.
-\item Select Trigger mode and choose AUTO with \key{+}/\key{\char45}.
-\item In an ordinary field such as Timebase, press \key{OK} if the scope is in HOLD. Look for RUN and a repeating square wave.
-\item Press \key{OK} again to hold the record for inspection.
+\item Hold \key{SEL} until \lcd{TIME} appears. Set 500\,$\mu$s/div with \key{+} or \key{\char45}. If Spectrum is active, tap \key{SEL} twice for View, press \key{\char45} for Scope, then hold \key{SEL} to return to Time.
+\item From Time, tap \key{SEL} once for Trigger. Tap \key{+} until the mode reads \lcd{AUTO}. If the edge is falling, tap \key{\char45} once for rising. If the instrument is in HOLD, press \key{OK} to run.
+\item Wait for a stable trace. Look for \lcd{TRIG}. If it reads \lcd{FREE}, set the trigger level between the low and high parts of the wave. Press \key{OK} once to hold the trace.
+\item Hold \key{SEL} to return to Time, then tap \key{\char45} once. The middle two periods fill the grid at 200\,$\mu$s/div. Read \lcd{F} and \lcd{Vpp} above the plot on Overview. The readings still use the full record.
+\item Tap \key{SEL} twice and press \key{+} to inspect Spectrum. Press \key{\char45} to return to the same waveform. Press \key{OK} to run at the selected timebase.
 \end{enumerate}
-The observed board showed about 3.3 vertical divisions and a frequency near 1 kHz in this setup. This is a functional check, not a guaranteed voltage, frequency standard, or calibration reference.
 
-On power-up, saved valid settings return in HOLD; press \key{OK} to run. If there are no saved settings, the enabled board profile requests Auto run after the physical switches settle. Waveform save and recall are not available. Allow the display to show a record before judging a signal.
+At 1\,V/div, the reference board previously showed about 3.3 divisions and a frequency near 1\,kHz. The onboard test signal is useful for a functional check. It cannot certify calibration.
 
-\textbf{The three slide switches set the analog input.} Their positions physically select coupling and sensitivity. Software settings cannot move them. After changing a switch, wait for the on-screen status to leave \lcd{WAIT INPUT} or \lcd{Switches settling} before using a new record.
+\begin{manualnote}{What happens at startup}
+Valid saved settings return in HOLD. Press \key{OK} to run or arm. Without saved settings, the enabled board profile requests Auto run once the switches settle. If \lcd{Check switches} appears, check all three slides. The switches physically set the input. The first valid record replaces the old trace.
+\end{manualnote}
 
 \manualpage{Buttons and physical switches}{controls}
 
@@ -182,12 +156,12 @@ Control & Action \\
 \midrule
 \key{SEL} & Tap to move to the next field. Hold for about half a second to return to Timebase. \\
 \key{+}, \key{\char45} & Change a value or cycle a choice. For numeric settings, holding a button repeats after about 400 ms, then at about 80 ms intervals. Discrete choices do not repeat. \\
-\key{OK} & Run, hold or arm Single in ordinary fields. In Storage and Calibration, stop acquisition first. Saves and calibration install require confirmation in HOLD. Release between presses. \\
+\key{OK} & Run, hold or arm Single in ordinary fields. In Store, DC Cal, Ref and Tolerance, stop first. Sample DC has Run and Hold. Saves and installation need confirmation. Release between presses. \\
 \key{RESET} & Hardware reset. Unsaved edits are lost; the last saved configuration normally returns in HOLD. A reset during flash erase/program can lose saved data; see Saving. \\
 \bottomrule
 \end{tabularx}
 
-The controls accept one button action at a time. If buttons are pressed together, release them before trying again. A completed Single capture or a fault may need an acknowledgement before the next action; wait for the status to settle, release, then press \key{OK} again when the screen indicates the action is ready.
+Use one key at a time. If two overlap, release both before trying again. Holding a key cannot confirm a save. When a screen offers \lcd{OK Arm}, one press requests a new Single capture.
 
 \begin{tabularx}{\linewidth}{@{}p{0.27\linewidth}XXX@{}}
 \toprule
@@ -199,8 +173,6 @@ Base sensitivity & Multiplier \(\times1\) & Multiplier \(\times2\) & Multiplier 
 \bottomrule
 \end{tabularx}
 
-The separate coupling switch selects DC, AC, or GND.
-
 The table gives the nine nominal ranges. The separate coupling switch selects DC (shows the input offset), AC (blocks DC), or GND (selects the internal ground path). These are front-panel sensitivity labels. They do not confirm the input voltage or a probe's attenuation. If using a \(\times10\) probe, account for that factor yourself; there is no probe-attenuation menu.
 
 \subsection*{Trigger activity LED}
@@ -210,54 +182,66 @@ D3 gives a brief, about 100 ms indication for an accepted trigger crossing; anot
 
 \screenfigure
 
-The display status tells you what the instrument is doing: \lcd{RUN} or \lcd{ARM} indicates active acquisition or arming, \lcd{HOLD} indicates a stopped view, and \lcd{WAIT INPUT} or \lcd{WAIT BACK} means it is waiting for stable switches or an acquisition backend. The selected Domain controls whether the display shows the scope trace or the spectrum of a completed record.
+\textbf{Read from the top.} The upper left shows the current acquisition state. \lcd{RUN} means acquisition is enabled. \lcd{HOLD} freezes the view. \lcd{START} means the display is finishing an update before acquisition. Wait for \lcd{ARMED} before applying a Single event. \lcd{USB} identifies a host capture. During a wait, \lcd{Last trace} identifies the previous record.
 
-The plot has 10 horizontal and 8 vertical divisions. The yellow trace/envelope shows available samples; drawing does not create extra samples. Orange marks the trigger position and level; cyan marks the zero reference and selected control. Focus labels beginning \lcd{NEXT} show the value to be used by the next capture, while a held trace continues to show its frozen capture settings. The reference line is labeled \lcd{0V} with a usable voltage profile, or \lcd{REF} when values are raw ADC codes.
+\textbf{Which values belong to the trace?} The header gives the effective input range, coupling, displayed scale, trigger information and recorded sample rate or interval. \lcd{TRIG} marks a qualified crossing and \lcd{FREE} an Auto timeout. If a switch moves, \lcd{Old trace} preserves the original conversion and \lcd{Next} names the new input. Acquire a fresh record to see the effect.
 
-The top labels show coupling, sensitivity, timebase, trigger mode/edge/level and sample spacing or rate. A held waveform keeps the range, coupling, timing and calibration provenance from its capture. If a slide switch changes, the old held trace is not rescaled to the new analog setting; the display may say \lcd{OLD range/coupling held}. Start a fresh capture to inspect the new setting.
+\textbf{Follow the highlighted line.} The bottom strip shows the selected control, the next field and the action of \key{OK}. In HOLD, changing Time zooms the existing data and sets the next timebase. \lcd{Recorded} identifies the original setting. Zooming out can leave empty space on either side.
 
-\textbf{Reading the grid:} 3.3 vertical divisions at 1 V/div represent about 3.3 V peak-to-peak. One full cycle spanning one horizontal division at 1 ms/div represents a 1 ms period, or about 1 kHz. Apply an external probe's attenuation factor separately.
+\textbf{Read the grid.} The plot has ten horizontal and eight vertical divisions. Orange marks trigger position and level. The zero line reads \lcd{0V} with voltage conversion or \lcd{REF} for ADC codes. In this example, 3.3 divisions at 1\,V/div give about 3.3\,V peak-to-peak.
 
-The quality tag describes voltage conversion: \lcd{NOM} uses nominal board coefficients, \lcd{CAL} means a measured profile is installed, and \lcd{RAW} means no voltage conversion is available. None of these labels by itself certifies measurement accuracy. Clipping warnings mean amplitude and frequency results are invalid for that record.
+\lcd{NOM} means nominal conversion, \lcd{CAL} a measured profile and \lcd{RAW} ADC codes. Check for clipping and account for probe attenuation before relying on a reading.
 
 \manualpage{Menu and settings}{menu}
 
-Tap \key{SEL} to advance through Timebase, Trigger mode, Domain, Measurements and Setup. Setup keeps the plot visible. Press \key{+} there for Trigger and position, or \key{\char45} for Storage and calibration. Tap \key{SEL} on the last field in either group to return to Timebase. From any field, hold \key{SEL} for about half a second to take the shortcut. The focus advances when first pressed and returns to Timebase when the hold is recognized.
+Tap \key{SEL} to follow \textbf{Time $\rightarrow$ Trigger $\rightarrow$ View $\rightarrow$ Readings $\rightarrow$ Setup $\rightarrow$ Time}. The plot stays visible. At Setup, choose a branch with \key{+} or \key{\char45}. A tap of \key{SEL} at its last field returns to Time.
 
-\begin{tabularx}{\linewidth}{@{}p{0.25\linewidth}p{0.40\linewidth}X@{}}
+\begin{tabularx}{\linewidth}{@{}p{0.22\linewidth}p{0.47\linewidth}Y@{}}
 \toprule
-Focus & \key{+}/\key{\char45} & \key{OK} \\
+Field & Adjustment & \key{OK} \\
 \midrule
-Timebase & Select a catalogue setting & Run/Hold \\
-Trigger mode & AUTO, NORMAL, SINGLE & Run/Hold; Single rearm \\
-Domain & Spectrum or Scope & Run/Hold \\
-Measurements & Overview, Amplitude, RMS/Mean, Freq & Run/Hold \\
-Setup & \key{+} Trigger/position, \key{\char45} Storage/cal & Run/Hold \\
+Time & Change scale or zoom held data & Run/Hold or arm \\
+Trigger & \key{+} Mode, \key{\char45} Edge & Run/Hold or arm \\
+View & \key{+} Spectrum, \key{\char45} Scope & Run/Hold or arm \\
+Readings & Overview, Amplitude, RMS/Mean, Freq & Run/Hold or arm \\
+Setup & \key{+} Level/position, \key{\char45} Store/DC cal & Run/Hold or arm \\
 \midrule
-Trigger edge & Rising or falling & Run/Hold; Single rearm \\
-Trigger level & ADC threshold, 16-code steps & Run/Hold; Single rearm \\
-Trigger position & 0 to 100\%, 2.5\% steps & Run/Hold; Single rearm \\
-Vertical position & Move reference, 2-pixel steps & Run/Hold; Single rearm \\
-Horizontal position & Pan, 16-sample steps & Run/Hold; Single rearm \\
+\multicolumn{3}{@{}l}{\textbf{Setup \key{+} \enspace Adjust the signal and its position}}\\
+Level & ADC threshold, steps of 16 codes & Run/Hold or arm \\
+Trig pos & 0 to 100\%, steps of 2.5\% & Run/Hold or arm \\
+Vertical & Move the reference by 2 pixels & Run/Hold or arm \\
+Pan & Move along the record by 16 samples & Run/Hold or arm \\
 \midrule
-Storage & Choose one of four actions & Select in HOLD \\
-Calibration & Begin, Accept Ref, Install, Abort & Select in HOLD \\
-Calibration reference & Set signed reference value & Cycle step in HOLD \\
-Calibration tolerance & Set allowed error & Cycle step in HOLD \\
+\multicolumn{3}{@{}l}{\textbf{Setup \key{\char45} \enspace Store settings or calibrate}}\\
+Store & Select a save or restore operation & Select in HOLD \\
+DC cal & Begin, Accept Ref, Install, Abort & Select in HOLD \\
+Ref & Set the signed DC reference in $\mu$V & Cycle step in HOLD \\
+Tolerance & Set the allowed error in $\mu$V & Cycle step in HOLD \\
+Sample DC & \key{\char45} Edit ref, \key{+} Review & Run/Hold or arm \\
 \bottomrule
 \end{tabularx}
 
-In Storage and Calibration, if acquisition is running, the first \key{OK} stops it. In HOLD, press \key{OK} to select the action. If \lcd{OK confirm} appears, release and press \key{OK} again to execute. Press \key{SEL}, \key{+} or \key{\char45} to cancel confirmation. In Domain, press \key{+} for Spectrum or \key{\char45} for Scope. The scope starts in Scope view after boot.
+\textbf{Get back to a live trace.} Hold \key{SEL} for about half a second. Focus advances once before returning to Time. This preserves the view. For a waveform, choose Scope under View. For repeated captures, select Auto at Trigger, then press \key{OK} if held.
+
+\textbf{Avoid an accidental save.} In Store, DC cal, Ref or Tolerance, the first \key{OK} stops a run. In HOLD, follow the displayed action. At a confirmation, release and press \key{OK} again to proceed. Either adjustment key cancels without changing the choice. \key{SEL} cancels and moves on.
 
 \manualpage{Triggering and viewing}{triggering}
 
 \begin{itemize}[leftmargin=*]
 \item \textbf{AUTO:} publishes a record when a trigger edge qualifies, or after its timeout if no qualifying edge arrives. Use it for a general live view and for the built-in signal check.
 \item \textbf{NORMAL:} waits for the selected edge at the trigger level. If the signal never crosses the level in the selected direction, it can keep waiting.
-\item \textbf{SINGLE:} captures one complete record and stops. Press \key{OK} to arm another capture. If the completed record or a fault has not yet been acknowledged, wait for the screen state, release, and press again.
+\item \textbf{SINGLE} waits for one qualifying capture, then returns to HOLD. \lcd{OK Stop} cancels the wait. After completion, \lcd{OK Arm} requests another capture.
 \end{itemize}
 
-Choose rising or falling edge in Trigger edge. Trigger level changes in 16 ADC-code steps; it is a code threshold, not a calibrated voltage setting. Trigger position moves from 0\% to 100\% of the record in 2.5\% steps, selecting how much history lies before the trigger in ordinary triggered captures.
+From Time, tap \key{SEL} once. At Trigger, \key{+} cycles Auto, Normal, Single, then Auto. \key{\char45} toggles rising and falling. Moving through Single stops a running capture. Press \key{OK} to restart when ready.
+
+\begin{center}
+\includegraphics[width=78mm]{screens/trigger.png}\hfill
+\includegraphics[width=78mm]{screens/waiting.png}\par
+{\footnotesize\color{muted}Firmware simulation. Trigger on a held record (left) and Single waiting for an edge (right).}
+\end{center}
+
+Setup \key{+} opens Level. Choose a threshold between the signal extremes in 16-code steps. Tap \key{SEL} for Trig pos. It sets the fraction of the record before the trigger in 2.5\% steps.
 
 Timebase, trigger mode, edge, level and trigger position affect capture. Changing them during a run invalidates the incomplete record. On a held trace, timebase changes zoom the existing samples; they do not resample the waveform. Areas outside the captured record remain empty. Vertical \key{+} moves the reference down; \key{\char45} moves it up. Horizontal \key{+} pans toward later source samples; \key{\char45} pans toward earlier samples, in 16-sample steps. These view adjustments do not make a new capture.
 
@@ -280,14 +264,14 @@ Use HOLD to inspect a stable record, then RUN to resume. With AC coupling, the i
 
 \manualpage{Measurements and validity}{measurements}
 
-Measurements cover the complete finite record, not just the visible portion or a hand-selected cycle. The four measurement pages are Overview, Amplitude, RMS/Mean and Freq. Amplitude reports peak-to-peak only; RMS/Mean reports total RMS and the arithmetic mean. The scope measurement-focus line also shows absolute peak magnitude when voltage conversion is available.
+Measurements cover the complete finite record, not just the visible portion or a hand-selected cycle. The four measurement pages are Overview, Amplitude, RMS/Mean and Freq. At Readings, use \key{+} or \key{\char45} to select a page. Amplitude shows peak-to-peak and, when available, the absolute peak. In Spectrum the selected time-domain reading moves below the plot.
 
 \begin{tabularx}{\linewidth}{@{}p{0.25\linewidth}X@{}}
 \toprule
 Screen item & Meaning \\
 \midrule
-PP & Peak-to-peak voltage on the Amplitude page. \\
-PK & Absolute peak voltage from the conversion zero, shown on the scope measurement-focus line. With a DC offset, it is not necessarily half of PP. \\
+Vpp or PP & Peak-to-peak voltage, or peak-to-peak ADC counts in RAW. \\
+Peak & Largest absolute voltage relative to the conversion zero. A DC offset can make it different from half of Vpp. \\
 RMS & Total RMS about the calibration zero, including DC, on the RMS/Mean page. \\
 MEAN & Arithmetic mean on the RMS/Mean page. \\
 F & Detected repetition rate, when valid. \\
@@ -298,7 +282,9 @@ With \lcd{RAW}, the display reports ADC counts (marked \lcd{c}) rather than inpu
 
 Frequency needs at least three qualified complete periods. A clear trace can still show \lcd{\char45\kern0pt\char45\ CYCLES} when it is too short. Other reasons can include low amplitude, instability, clipping, grounding or a rate outside estimator limits. Frequency is observed repetition, not proof of the signal's fundamental frequency. Aliasing can produce a plausible but incorrect value.
 
-An ADC rail hit suppresses valid amplitude and frequency claims; the scope view may show \lcd{ADC CLIP}, \lcd{RAW ADC CLIP}, or \lcd{F \char45\kern0pt\char45 CLIP; volts invalid}. A missing voltage profile gives \lcd{RAW: no volts}. Stop and correct the input/range before relying on another record. Clipping can add harmonics to the Spectrum view; it has no separate clipping warning, so check the same record in Scope view. As a mathematical illustration only, an ideal 0-to-3.3 V, 50\% duty square wave has 3.3 V PP, 1.65 V mean and 2.33 V total RMS. These calculated values are not a test or specification of the onboard output.
+If \lcd{ADC CLIP} appears, check the number of rail hits. Raise V/div or reduce the input, then capture again. Check Scope before trusting a spectrum. Clipping can introduce spurious harmonics.
+
+For example, an ideal 0 to 3.3\,V square wave with equal high and low times has 3.3\,V peak-to-peak, a mean of 1.65\,V and total RMS of 2.33\,V.
 
 \manualpage{Spectrum view}{spectrum}
 
@@ -321,7 +307,7 @@ dBFS uses a peak reference of 2048 ADC codes: 0 dBFS corresponds to a 2048-code 
 Nyquist is the highest frequency represented without folding for the sampled block. Higher-frequency energy can alias into the displayed band and appear as a plausible lower-frequency peak; the Hann window does not prevent aliasing. Use suitable analog bandwidth limits ahead of the ADC when the signal may contain energy above Nyquist. ADC clipping can create harmonics that look like real signal components. Spectrum view has no clipping warning; check the same record in Scope view for its ADC clipping status.
 
 \begin{manualnote}{Accessing the spectrum}
-Use \key{SEL} to focus Domain, then press \key{+} for Spectrum or \key{\char45} for Scope. In RUN, each new complete record is analyzed after capture; in HOLD, the current record remains available. The Domain choice is not stored by \lcd{SAVE CONFIG} and resets to Scope after restart.
+Use \key{SEL} to focus View, then press \key{+} for Spectrum or \key{\char45} for Scope. In RUN, each new complete record is analyzed after capture; in HOLD, the current record remains available. The view is not stored by \lcd{SAVE CONFIG} and resets to Scope after restart.
 \end{manualnote}
 
 \manualpage{Settings and calibration storage}{storage}
@@ -332,14 +318,14 @@ From Setup, press \key{\char45} to open Storage. Choose an action with \key{+}/\
 \toprule
 Displayed action & What it does \\
 \midrule
-\lcd{SAVE CONFIG} & Save the eight scope settings: timebase, trigger mode/edge/level/position, vertical/horizontal position and measurement page. Domain is session-only. \\
+\lcd{SAVE CONFIG} & Save the eight scope settings: timebase, trigger mode/edge/level/position, vertical/horizontal position and measurement page. View is session-only. \\
 \lcd{LOAD CONFIG} & Restore saved scope settings. The restored settings start in HOLD. \\
 \lcd{SAVE CAL} & Persist the currently installed DC calibration profile. \\
 \lcd{RESTORE CAL} & Restore the saved DC calibration profile into the live profile. A valid profile is also restored at boot. \\
 \bottomrule
 \end{tabularx}
 
-Waveform save and recall are not available. The saved settings do not include the Domain choice or Reference/Tolerance editor values. Calibration persistence is separate from settings persistence.
+Waveform save and recall are not available. The saved settings do not include the view or Reference/Tolerance editor values. Calibration persistence is separate from settings persistence.
 
 \begin{manualnote}{Flash storage and interruption}
 Storage uses one 1\,KiB Flash page at \texttt{0x0800FC00--0x0800FFFF}. The current records use at most 272 bytes: a 32-byte envelope, a 36-byte settings record and up to 204 bytes of calibration data, leaving 752 bytes unused. CRC, readback and commit validation reject incomplete records.
@@ -355,17 +341,22 @@ Leave the nominal profile in place unless you have suitable, stable reference-vo
 
 The procedure uses two DC references to fit a profile and a separate third DC reference to check it. Each must be a fresh held live record with unchanged physical switch settings, at least 64 samples, spread no greater than 32 ADC codes, and no rail samples. The two fitting records must differ by at least 64 ADC codes. The third must lie at least 16 codes inside both fitted endpoints and pass the selected tolerance. A reference value is entered for each record. Enter values in microvolts (\(\mu\mathrm{V}\)): \(1{,}000{,}000\,\mu\mathrm{V}=1\,\mathrm{V}\). These editor values are not input ratings.
 
-To acquire each reference, leave the calibration fields with \key{SEL}, select an ordinary field such as Timebase, then use \key{OK} for RUN and HOLD. \key{OK} inside a calibration field never starts acquisition.
-
 \begin{enumerate}[leftmargin=*]
-\item Set DC coupling and one fixed range. In HOLD, choose \lcd{BEGIN} and execute. Apply reference 1, set its known value in Calibration reference, RUN and acquire, then HOLD and choose \lcd{ACCEPT REF}.
-\item Apply a different reference 2. Update Calibration reference to its known value, acquire a fresh record, HOLD, then choose \lcd{ACCEPT REF} again.
-\item Apply independent reference 3. Update Calibration reference to its known value and set Calibration tolerance to the allowed error. Acquire a fresh record, HOLD, and choose \lcd{ACCEPT REF}. The session should show \lcd{VERIFIED}.
-\item Choose \lcd{INSTALL}. In HOLD, press \key{OK}, release, then press \key{OK} again to confirm. The profile is now installed in RAM for the matching DC range. To keep it across restart, choose \lcd{SAVE CAL} in Storage and confirm the save separately.
-\item Choose \lcd{ABORT} to discard a pending candidate. Abort leaves any already installed profile in place.
+\item Set DC, a fixed range and Auto. In HOLD, go to Setup, press \key{\char45} for Store and tap \key{SEL} for DC cal. Choose \lcd{BEGIN} and press \key{OK}. The editor opens at \lcd{POINT 1}.
+\item Apply the reference. At Ref, use \key{OK} to cycle the decimal step. Use \key{+} or \key{\char45} to set the known value. Tap \key{SEL} to set Tolerance the same way, then tap \key{SEL} for \lcd{SAMPLE DC}.
+\item Press \key{OK} to run. Wait for a fresh, stable record, then press \key{OK} to hold it. Press \key{+} for Review or \key{\char45} to correct the reference. At \lcd{ACCEPT REF}, press \key{OK} to submit.
+\item Repeat for \lcd{POINT 2} and the independent \lcd{CHECK 3}. At \lcd{VERIFIED}, compare the displayed error with the tolerance. A changed range, failed fit or failed check requires a new \lcd{BEGIN}.
+\item With \lcd{INSTALL} selected, press \key{OK}, release and press \key{OK} again to install in RAM. To retain it through restart, confirm \lcd{SAVE CAL} separately with two more presses. Wait for \lcd{SAVED}.
 \end{enumerate}
 
-In Reference and Tolerance, \key{OK} cycles the decimal step (powers of ten); it does not move a cursor digit by digit. \key{+}/\key{\char45} changes the numeric value by that step. Replace an unsuitable held record with a fresh one. A switch change, failed two-point fit or failed third-point check requires \lcd{BEGIN} and a new session. Installation and saving do not certify hardware accuracy; an external comparison is still required.
+\begin{minipage}{0.46\linewidth}
+\includegraphics[width=\linewidth]{screens/installed.png}
+\end{minipage}\hfill
+\begin{minipage}{0.50\linewidth}
+\textbf{Installed in RAM.} The simulator shows the point at which the installed profile is still temporary. Hold \key{SEL} to leave without saving. The held record retains its original conversion until a new capture.
+
+Choose \lcd{ABORT} under DC cal to discard a pending candidate. An installed profile stays in place.
+\end{minipage}
 
 \manualpage{Troubleshooting}{troubleshooting}
 
@@ -374,20 +365,22 @@ In Reference and Tolerance, \key{OK} cycles the decimal step (powers of ten); it
 Screen status or symptom & What to do \\
 \midrule
 No trace or an empty plot & Choose AUTO, return to RUN and wait for a record. Set vertical and horizontal position to zero; a panned or zoomed held view can lie outside the captured data. \\
-\lcd{WAIT INPUT}, \lcd{Switches settling} & Check the physical slide-switch positions and allow them to settle. \\
-\lcd{WAIT TRIG} & In Normal or Single, check that the input crosses the selected trigger level and edge. \\
-\lcd{FFT NEEDS FROZEN FRAME} & In RUN, wait for a complete capture; check the trigger if it is waiting. A held record also works. \\
-\lcd{FFT NEEDS HELD UNIFORM BLOCK}, \lcd{FFT NEEDS 512 SAMPLES} & Wait for capture to finish, or use a held record with at least 512 uniformly timed samples. \\
-\lcd{FFT TIMING UNKNOWN} & Select a timebase with a valid timer plan, then acquire a fresh record. \\
+\lcd{Check switches} & Check all three physical switches and let them settle. \\
+\lcd{Waiting for edge} & Check level and direction, or press \key{OK} to stop. Any trace marked \lcd{Last trace} belongs to the previous capture. \\
+\lcd{Off screen} & At Setup press \key{+}. Use \key{SEL} to reach Vertical and Pan. Return both to zero. \\
+\lcd{FFT needs a held record} & Let a capture finish. If needed, use Auto and check the input. \\
+\lcd{FFT needs 512 samples}, \lcd{FFT timing unknown} & Acquire a new record with at least 512 uniformly timed samples and known timing. \\
+
 \lcd{Peak \char45\kern0pt\char45} & The mean-removed block has no nonzero positive-frequency bin. A DC-only input is removed before analysis. \\
 \lcd{\char45\kern0pt\char45\ CYCLES} & Select a wider time span so more periods fit in the fixed record. For the onboard signal, try 1 ms/div. \\
-\lcd{RAW: no volts} & Voltage calibration is unavailable. Read ADC codes only or restore/use an appropriate profile. \\
-\lcd{ADC CLIP}, \lcd{RAW ADC CLIP} & Reduce the input or choose a suitable physical range, then capture again. Clipping can add false harmonics in Spectrum view. \\
-\lcd{OLD range/coupling held} & The held record belongs to the previous switch setting. Run a fresh capture. \\
+\lcd{Raw ADC codes} & Voltage calibration is unavailable. Read ADC codes only or restore/use an appropriate profile. \\
+\lcd{ADC CLIP} & Reduce the input or choose a suitable physical range, then capture again. Clipping can add false harmonics in Spectrum view. \\
+\lcd{Old trace} & The held record belongs to the previous switch setting. Run a fresh capture. \\
 \lcd{HOLD TO SAVE} & Wait in HOLD for a complete, fully processed record, then retry. \\
 \lcd{EMPTY}, \lcd{READ ONLY}, \lcd{DISABLED} & The requested storage item is absent or the action is unavailable; check selection and status. \\
-\lcd{ERROR}, \lcd{Save failed; kept; OK retry} & The previous record remains held when available. Wait, then retry once with a fresh \key{OK}; if it repeats, stop using storage and restart normally. \\
-\lcd{FAULT} & Wait for the fault state, release all buttons, then use a fresh \key{OK} retry if offered. \\
+\lcd{ERROR} & A read, validation or save failed. Check board identity and data compatibility before retrying. Saving can overwrite the page. A failed save can lose the previous settings. \\
+\lcd{Rejected} & The requested calibration action is unavailable at this stage. Check the stage before continuing. \\
+\lcd{FAULT} & Correct the cause, hold \key{SEL} for Time, release, then press \key{OK} to retry. Stop if the fault persists. \\
 \bottomrule
 \end{tabularx}
 
@@ -405,15 +398,15 @@ DSO138 Studio 2 connects to firmware that implements waveform protocol v1 over U
 \item Connect the scope by USB and select its COM port in Studio. Choose \textbf{Connect}. The firmware must expose protocol v1 as a Windows serial port.
 \item For a held download, capture with the physical controls and put the scope in HOLD, or use Studio's \textbf{Put scope in HOLD} action on firmware that supports remote HOLD. Wait for the record to complete.
 \item On compatible Studio 2 firmware, use the instrument settings panel to select a timebase and trigger mode, or apply trigger edge, level and position. Studio reports the acknowledged applied values. A local button press takes control back; closing or idling the connection restores the prior local selections. Coupling and sensitivity remain read-only because physical switches control them.
-\item Choose \textbf{Download held}, \textbf{Single}, \textbf{Repeat...} or \textbf{Start live}. Use \textbf{Freeze display} to inspect a record while later captures continue in history. Current instrument settings describe the connected scope; capture settings stay with the record that produced the waveform.
-\item Inspect measurements, cursors or the spectrum. Use \textbf{File > Save capture} for a lossless \texttt{.dso138} file or \textbf{File > Export CSV} for samples, timing, calibration and capture metadata.
+\item Choose \textbf{Download held}, \textbf{Single}, \textbf{Repeat...} or \textbf{Start live}. Use \textbf{Freeze} to inspect a record while later captures continue in history. \textbf{Scope settings} describes the instrument. The timebase and trigger in \textbf{Capture history} belong to the selected record.
+\item The strip below the plot shows frequency, peak-to-peak value, total RMS and duty cycle. GND suppresses periodic readings. Choose \textbf{Measurements} for details. Use \textbf{Fit} or \textbf{Cursors} on the waveform. The grid scale follows zoom. The input range stays with the record. Use \textbf{File > Save capture} for a lossless \texttt{.dso138} file or \textbf{File > Export CSV} for samples, timing, calibration and capture metadata.
 \end{enumerate}
 
-Older R6 firmware supports held downloads, Single and Repeat. Live settings readback, remote settings and configured-trigger acquisition require the companion firmware for Studio 2. See the \href{https://github.com/dodekm/dso138-firmware/releases/tag/studio-v2.0.0}{Windows release} and the \href{https://github.com/dodekm/dso138-firmware/blob/main/host/windows/README.md}{Studio guide} for downloads, controls and firmware compatibility.
+Older R6 firmware supports held downloads, Single and Repeat. Live settings readback, remote settings and configured-trigger acquisition require the companion firmware for Studio 2. See the \href{https://github.com/dodekm/dso138-firmware/releases/latest}{Windows release} and the \href{https://github.com/dodekm/dso138-firmware/blob/main/host/windows/README.md}{Studio guide} for downloads, controls and firmware compatibility.
 
 Studio live view displays successive complete records with gaps between captures. In the reference test at 1\,ms/div, the Studio window displayed 4.55 records/s, with a sample rate of about 102.27\,kS/s within each record. The PC update rate varies with the signal, settings and USB transfer time.
 
-If the COM port is absent, check that the installed image has USB enabled and reconnect after closing other serial software. The reference-board R6 test verified restart and CDC reconnection; after reopening the port, an old transfer token was rejected and a fresh download returned the held record. USB bus suspend and resume are covered by software tests, not a board qualification.
+During a USB capture, \key{OK} stops the request. After a remote settings change, the first key restores the local settings before acting. Tap \key{SEL} to return without adjusting a value. If the COM port is absent, check that the installed image has USB enabled and reconnect after closing other serial software. The reference-board R6 test verified restart and CDC reconnection; after reopening the port, an old transfer token was rejected and a fresh download returned the held record. USB bus suspend and resume are covered by software tests, not a board qualification.
 
 \manualpage{Reference and scope}{reference}
 
@@ -433,13 +426,16 @@ This firmware supports 18 triggered settings from 10\,$\mu$s/div to 5\,s/div. Th
 \textbf{Voltage and probe limits.} Nominal range labels and \lcd{NOM} conversion use board coefficients; they are not a production calibration. \lcd{CAL} indicates a measured profile is installed, but does not replace independent verification. \lcd{RAW} provides codes, not input volts. No probe attenuation is selected by firmware; multiply displayed input estimates by the probe factor when applicable. Do not treat the onboard signal as an absolute reference. No maximum safe input is specified here: follow the board's own input markings and limits.
 
 \begin{manualnote}{Firmware identity and qualification}
-The deployed R6 bench image uses 64,408 of 64,512 application bytes, leaving 104 bytes. SRAM includes 112 bytes of initialized data, 13,192 bytes of BSS, a 2,048-byte stack reservation and 5,128 unallocated bytes. Heap use is zero. The observed stack write watermark was 928 bytes in the exercised workloads. The static engineering budget is 1,544 bytes. The final 1\,KiB Flash page holds up to 272 bytes of settings and DC calibration data.
+Manual 2.2 describes the front-panel software candidate. The configured image uses 64,320 of 64,512 application bytes. The last 1\,KiB holds settings and calibration. The stack reservation is 2\,KiB. The ordinary source profile keeps USB disabled.
 
-With the onboard test signal and the configured 500\,kS/s rate, the target FFT peak agreed with an independent calculation from the same ADC samples. A held capture retained its raw samples and frozen calibration and settings across Scope and Spectrum transitions. Acquisition continued in both modes during short USB traffic tests. The onboard test signal shares the MCU clock. Absolute timing, analog and spectral accuracy, long-term storage, and electrical USB compliance require separate qualification. The ordinary source profile keeps USB disabled.
+The images come from simulated LCD transfers. The new controls and display have been exercised in software. The timings and board observations in this guide refer to earlier images. Physical display, button response and acquisition timing on this revision await bench checks.
+
+The onboard test output shares the MCU clock. Absolute timing, analog accuracy, spectral accuracy and electrical USB compliance require separate verification.
+
 \end{manualnote}
 
   \vfill
-  \begin{center}\footnotesize Manual revision 2.0, 3 November 2026. Operator reference sources: \texttt{firmware/App/Src/dso\_ui\_model.cpp}, \texttt{firmware/App/Src/dso\_ui\_controller.cpp}, \texttt{firmware/App/Src/dso\_scaling.cpp}, \texttt{firmware/App/Src/dso\_spectrum.cpp}, and \texttt{firmware/App/Inc/dso\_timebase\_presets.hpp}.\end{center}
+  \begin{center}\footnotesize Manual revision 2.2, 12 December 2026. Operator reference sources: \texttt{firmware/App/Src/dso\_ui\_model.cpp}, \texttt{firmware/App/Src/dso\_ui\_controller.cpp}, \texttt{firmware/App/Src/dso\_scaling.cpp}, \texttt{firmware/App/Src/dso\_spectrum.cpp}, and \texttt{firmware/App/Inc/dso\_timebase\_presets.hpp}.\end{center}
 
 
 \end{document}

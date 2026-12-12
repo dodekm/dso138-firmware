@@ -41,6 +41,6 @@ Use the exact values from your MCU. Verify device ID `0x410` using the programme
 5. Preserve the final 1 KiB Flash page (`0x0800FC00–0x0800FFFF`) to keep saved settings or calibration. Avoid full-chip erase; it erases the page as well as the application.
 6. Perform a software reset so the MCU starts through its normal reset path. Then disconnect SWD and check startup, display and controls before connecting a signal.
 
-Build separately for each MCU; an image made with your UID is not a universal image. The [user manual (PDF)](manual/dso138-user-manual.pdf) and [editable LaTeX source](manual/dso138-user-manual.tex) cover the controls and operation.
+Build separately for each MCU. The image is bound to the configured UID. See the [navigation map](front-panel-ui.md) and [user manual (PDF)](manual/dso138-user-manual.pdf). To rebuild the [LaTeX source](manual/dso138-user-manual.tex), keep the adjacent `screens/` directory and run `pdflatex -no-shell-escape dso138-user-manual.tex` twice from `docs/manual/`, using an output directory outside the release files.
 
 Storage retains settings and DC calibration only; waveform save/recall and migration of the older layout are removed. The page is not erased automatically at boot. An interrupted explicit save can lose the prior saved data. USB is disabled in the ordinary source profile. The opt-in stock-board experiment is not electrically production-qualified; see [USB hardware limits](usb-hardware.md).

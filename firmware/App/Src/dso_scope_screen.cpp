@@ -11,7 +11,7 @@ namespace dso {
 void ScopeScreen::reset_composed_view() noexcept
 {
     invalidate();
-    // Reuse the existing composition storage; no 296-byte stack temporary.
+    // Reuse the existing composition storage without a stack copy.
     static_assert(std::is_trivially_destructible<ScreenSnapshot>::value,
                   "Review composition lifetime reset");
     ::new (static_cast<void*>(&view_)) ScreenSnapshot{};
@@ -96,7 +96,10 @@ void ScopeScreen::cancel() noexcept
 {
     if (state_ == RenderState::Drawing) {
         if (pending_count_ != 0U) { display_.abort_span(); pending_count_ = 0U; }
-        cache_valid_ = false; state_ = RenderState::Cancelled;
+        // Controls never touch plot pixels. Preserve the unfinished text
+        // ranges for the next job, even if its own values have not changed.
+        if (paint_mode_ != PaintMode::Controls) { cache_valid_ = false; }
+        state_ = RenderState::Cancelled;
         tile_major_active_ = false;
     }
 }

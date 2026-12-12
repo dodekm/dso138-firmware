@@ -50,7 +50,7 @@ The dB path scales each complex pair together before forming a 31-bit power, pre
 
 The existing full-screen renderer and its 280 by 176 plot, cached tiles, dirty text and bounded display transfers are reused. Spectrum columns come from acquired sample bins, never waveform pixels. All 257 one-sided bins fit the plot; adjacent mapped columns differ by one or two pixels, so a bounded join preserves each bin and keeps the trace connected. The fixed axis is +10 to -70 dBFS at 10 dB/div; 0 dBFS is plot-relative row 22. Domain/reference changes invalidate the existing background cache through its ordinary marker/reference rules.
 
-Controls add a Domain field after the existing focus fields. SEL reaches it; + selects Spectrum and - selects Scope. OK retains its normal RUN/HOLD behavior. The domain is session state and resets to Scope on startup; it is not stored in the settings/calibration record. No extra FFT configuration menu is added in this basic revision.
+From Time, tap SEL twice to reach View. Press + for Spectrum or − for Scope. OK retains its ordinary acquisition action. The scope starts in Scope view. Saving settings leaves the view out of the journal. Under Readings, the selected time-domain result appears below the spectrum. See the [front-panel map](front-panel-ui.md).
 
 Scope and Spectrum share focus-value/action formatting. Timebase, Trigger, Storage and Calibration selections remain visible in Spectrum, rather than permitting edits or Flash commands behind an uninformative footer. The existing trigger label carries the compact `Pk` frequency/dBFS result, or `Peak --` for zero/DC-only input. Mean removal and windowing do not modify the stored raw record.
 

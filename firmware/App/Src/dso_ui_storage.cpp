@@ -6,9 +6,6 @@
 namespace dso
 {
 
-bool ScopeController::stored_calibration(void* context, std::uint16_t offset, std::uint8_t* output, std::uint16_t count) noexcept
-{ return static_cast<ScopeStorage*>(context)->read_selected_calibration(offset, output, count); }
-
 bool ScopeController::staged_calibration(void* context, std::uint16_t offset, std::uint8_t* output, std::uint16_t count) noexcept
 {
     const auto& self = *static_cast<ScopeController*>(context);
@@ -100,6 +97,16 @@ void ScopeController::service_storage() noexcept
         }
         const auto* old = store.record();
         const bool boot = storage_.command == StorageCommand::None && storage_.boot_active;
+        // Only a blank page (or absent calibration) is empty. A failed
+        // validation must stay visible on restore. Explicit saves can
+        // still replace an unreadable or incompatible record.
+        if (store.result() == ScopeStorageResult::NoValidRecord &&
+            (boot || storage_.command == StorageCommand::RestoreSettings ||
+             storage_.command == StorageCommand::RestoreCalibration))
+        {
+            finish_storage(UiStorageStatus::Error);
+            return;
+        }
         const bool boot_bank = storage_.command == StorageCommand::None && old != nullptr &&
                                old->calibration_bytes != 0U && config_.calibration_bank != nullptr &&
                                config_.calibration_bank->board_identity() != 0U;
@@ -144,19 +151,14 @@ void ScopeController::service_storage() noexcept
         }
         SavedRecord record{};
         SavedByteSource calibration_source{};
-        if (old != nullptr)
-        {
-            record.settings = old->settings;
-            record.calibration_bytes = old->calibration_bytes;
-            if (record.calibration_bytes != 0U)
-            {
-                calibration_source = {&store, stored_calibration};
-            }
-        }
         record.board_identity = store.board_identity();
-        if (storage_.command == StorageCommand::SaveSettings || old == nullptr)
+        record.settings = old != nullptr && storage_.command == StorageCommand::SaveCalibration
+                              ? old->settings : ui_.settings();
+        if (old != nullptr && storage_.command == StorageCommand::SaveSettings)
         {
-            record.settings = ui_.settings();
+            // With no new source, begin_save stages the selected profile
+            // and validates it before allowing the page to be erased.
+            record.calibration_bytes = old->calibration_bytes;
         }
         if (storage_.command == StorageCommand::SaveCalibration)
         {
@@ -205,16 +207,12 @@ void ScopeController::service_storage() noexcept
         {
             return;
         }
-        const auto* staged = staging;
         const bool boot = storage_.command == StorageCommand::None;
         auto& bank = *config_.calibration_bank;
-        if (!calibration_record_valid(staged, record->calibration_bytes, bank.board_identity()) ||
-            (boot && !ui_.can_restore_boot_settings(record->settings)))
-        {
-            finish_storage(UiStorageStatus::Error);
-            return;
-        }
-        if (!bank.import_record(staged, record->calibration_bytes) ||
+        // Check the boot settings before importing. Import validates the complete
+        // calibration record before modifying the bank.
+        if ((boot && !ui_.can_restore_boot_settings(record->settings)) ||
+            !bank.import_record(staging, record->calibration_bytes) ||
             (boot && !ui_.restore_boot_settings(record->settings)))
         {
             finish_storage(UiStorageStatus::Error);

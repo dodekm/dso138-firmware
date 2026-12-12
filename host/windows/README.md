@@ -8,22 +8,25 @@ without a connected instrument.
 
 [Download the portable Windows x64 app](https://github.com/dodekm/dso138-firmware/releases/latest).
 
+This source tree includes the unreleased Studio interface. The portable
+release may use the earlier toolbar. Both use waveform protocol v1.
+
 ## Quick start
 
 1. Extract the Windows x64 package to a folder where you can write files. Keep the Qt DLLs, runtime DLLs, and `platforms` plugin folder beside `DSO138Studio.exe`.
 2. Start `DSO138Studio.exe`. The demonstration waveform appears immediately.
 3. To connect an instrument, select its COM port and choose **Connect**. The port must expose the DSO waveform protocol v1 over USB CDC/serial.
 4. Put the instrument in **HOLD** from the front panel or, on supporting firmware, use Studio's **Put scope in HOLD** action. In the instrument settings panel, choose the timebase and trigger mode or apply an edge, level and position. Coupling and sensitivity come from the physical switches.
-5. Choose **Download held**, **Single**, **Repeat…** or **Start live**. Live updates use successive records and display their update rate. Select Single mode to acquire one triggered record. Use **Freeze display** to inspect a waveform while live captures continue in the bounded history.
+5. Choose **Download held**, **Single**, **Repeat…** or **Start live**. Live updates use successive records and display their update rate. Select Single mode to acquire one triggered record. Use **Freeze** (View → Freeze live display) to inspect a waveform while live captures continue in the bounded history.
 6. Inspect time-domain measurements or open the spectrum view. Use **File → Save capture** for a lossless `.dso138` record or **File → Export CSV** for samples, timing, calibration and capture metadata. Studio also opens native files saved by version 1.
 
-**Current instrument settings** show the controller's acknowledged
-values. **Capture settings** stay with the waveform that produced them,
+**Instrument → Scope settings** shows the controller's acknowledged
+values. **Capture history** shows the settings frozen with the selected waveform,
 even when the instrument changes. Press a physical button to take over
 from the remote settings. Closing the connection or leaving it idle
 restores the prior local settings. Resume local RUN from the panel.
 
-In Studio 2.0.2, the capture list stays fixed while its menu is open.
+The capture list stays fixed while its menu is open.
 New records are added when the menu closes. Selecting an older capture
 freezes it for inspection, measurement and export.
 
@@ -37,6 +40,22 @@ Scroll over the time plot to zoom or drag to pan. Press **F** to fit and
 trace or use arrow keys for A and Shift with arrow keys for B. The app
 runs with standard user permissions.
 
+## Reading the display
+
+The amber waveform uses the selected record's coupling and calibration.
+**Input** is the switch range at acquisition. **Grid** gives the visible
+time and vertical increments after fitting or zooming. A mint **T** marks
+the trigger instant. A **0** marks the time origin when no edge was
+accepted. The purple cursor handles are independent of the trigger.
+
+**Fit**, **Cursors** and **Freeze** share the View menu actions.
+Fit and Cursors apply to Waveform. Freeze pauses following new live
+records while the instrument continues acquiring. The strip below either
+plot gives frequency, peak-to-peak value, total RMS and duty cycle for
+the selected time record. **Measurements** explains unavailable readings
+and shows the cursor differences. A dash in record details means the
+value was unavailable in the capture.
+
 ## What the measurements mean
 
 Raw 12-bit ADC codes remain the source of record. The app calculates
@@ -44,7 +63,7 @@ sample time from `divider / timerHz` and `pretrigger`. It uses the
 capture's calibration to report volts where available and ADC codes
 otherwise. The measurement panel includes peak-to-peak, minimum,
 maximum, mean, total RMS, AC RMS, frequency, period and duty cycle.
-Clipping and insufficient or unstable crossings affect the validity of
+GND coupling suppresses frequency, period and duty cycle even if the ADC picks up a periodic signal. Clipping and insufficient or unstable crossings affect the validity of
 periodic measurements. Nominal calibration reflects the firmware's
 configured conversion.
 

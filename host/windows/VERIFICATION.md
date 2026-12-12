@@ -1,5 +1,69 @@
 # DSO138 Studio verification
 
+## Unreleased Studio interface and protocol checks
+
+The [engineering audit](../../docs/engineering-audit.md) covers the candidate
+built from the redesigned source. The existing version file still identifies
+the published series. No new release was created.
+
+- A simulated firmware session checked fragmented I/O, settings, Single,
+  held download, two subsequent captures and restoration on reconnect.
+  CRC-valid replies with incompatible timebase, trigger or HOLD state
+  triggered a stale state and readback. The write was sent only once.
+- Qt 6.8.3 offscreen checks used the actual window at 820 × 510, 1180 × 760
+  and 1440 × 940. The waveform and Spectrum views rendered at compact
+  and normal sizes. Cursor button and shortcut state agreed after changing
+  views. A four-code raw range filled the view and a single point was visible.
+- While the history menu was open, a record arrived between mouse press
+  and release. The selected epoch stayed at 1003. Keyboard selection
+  moved to 1002. History stayed bounded at 100 records. A calibrated
+  test record survived native file round-trip and CSV time-zero checks.
+- Physical USB was subsequently checked on the reference board as detailed
+  below. A clean Windows installation and arbitrary display scaling remain
+  unverified.
+
+### Reference board with the redesigned window
+
+On 12 December 2026 the Qt 6.8.3 window used its production serial adapter
+over physical USB. An immediate second edit initially failed with `Busy`.
+All 12 measured edits returned an acknowledgement with the write flag set,
+then briefly cleared that flag during redraw. The first subsequent ready
+reply was observed 5.69–24.57 ms after the acknowledgement.
+
+The revised session waits for [fresh readiness](../../docs/usb-protocol.md#framing).
+Fragmented simulated replies covered busy-to-ready transitions, a changed
+revision, malformed readback, disconnect, sustained busy, a rejected edit
+and exhausted retries. Only read requests were retransmitted after an
+accepted edit.
+
+Two automated window runs over USB changed timebase, mode, edge, threshold
+and trigger position. Each received 12 distinct live records at 1 ms/div
+in 3.21–3.24 s, including a display freeze with ongoing acquisition. Stop,
+held download, a change to 200 µs/div and three reconnects per run preserved
+the held samples and capture metadata. Native file round-trip passed.
+An independent calculation checked the time and voltage columns of all
+1,024 CSV rows. The trace spanned only a few ADC codes. This checks data
+handling and leaves calibrated signal accuracy open.
+
+An additional interaction run exercised 38 consecutive keyboard edits
+across all 18 timebases and three modes, typed a trigger threshold, switched
+tabs, toggled cursors, used Fit and dismissed Repeat with Escape. Immediate
+and delayed Single cancellation, a one-second timeout and four live
+start/stop cycles including an immediate stop all recovered. Freeze and
+resume were also exercised through the toolbar.
+
+After two further board restarts the same window received 120 unique
+1,024-sample records at 1 ms/div in 32.443 s, including freeze and resume.
+History stayed at its 100-record limit. Stop, native and CSV export, three
+more reconnects and repeated downloads of the final held record passed.
+This corresponds to about 3.70 records/s over that interval. The timer
+rate within a record was 72 MHz / 704, about 102.27 kS/s.
+
+The local Windows x64 package launched with a saved capture and loaded
+the four Qt libraries and Windows platform plugin from its own directory.
+The [firmware bench record](../../docs/release-readiness.md#front-panel-and-usb-bench-check)
+separates acquisition timing from Studio delivery rate.
+
 ## Studio 2.0.2 audit
 
 The starting point was local Studio 2.0.1 at `999a118`. Its portable

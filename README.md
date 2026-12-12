@@ -32,9 +32,9 @@ from successive captures, measurements, FFT and export. See the
 
 The current storage profile reserves one 1 KiB Flash page at `0x0800FC00–0x0800FFFF` and gives the application 63 KiB. It stores scope settings and DC calibration only; waveform save/recall and migration of the older layout are removed. The page is not erased automatically at boot. An interrupted explicit save can lose the prior saved settings or calibration. CRC validation remains enabled.
 
-The latest fully enabled reference-board build uses 64,248 of 64,512 application bytes, leaving 264 bytes. Bench checks covered standalone acquisition, remote settings, immutable raw export, USB recovery, successive captures, and settings and calibration persistence. The stock-board USB option remains experimental. See the [verification results](docs/release-readiness.md) and [build measurements](docs/building.md).
+The [unreleased front-panel revision](docs/front-panel-review.md) uses 64,320 of 64,512 application bytes, leaving 192 bytes free. The reference board passed acquisition, USB and simulated key tests with the new firmware. The [bench results](docs/release-readiness.md#front-panel-and-usb-bench-check) describe the intermittent SWD read errors and the remaining physical checks. The stock-board USB option remains experimental. See the [Flash comparison](docs/flash-footprint.md).
 
-Use SEL to reach Domain, then + for Spectrum or − for Scope. OK controls RUN/HOLD in both views. See the [Spectrum design and bench results](docs/spectrum-design.md).
+On the revised panel, tap **SEL** once from Time for Trigger. **+** changes the mode and **−** toggles the edge. Tap **SEL** again for View, then **+** for Spectrum or **−** for Scope. Hold **SEL** to return to Time. See the [navigation map](docs/front-panel-ui.md) and [Spectrum design and bench results](docs/spectrum-design.md).
 
 ## Quick start
 

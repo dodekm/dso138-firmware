@@ -90,6 +90,7 @@ class Session final : public QObject
         ReadingLiveStartRetrySettings,
         ReadingLiveSettings,
         WritingSettings,
+        WaitingForSettingsReady,
         CaptureAcknowledgement,
         CaptureStatus,
         BeginFrame,
@@ -177,13 +178,13 @@ class Session final : public QObject
 
     void setBusy(bool busy);
     void sendCommand(protocol::Opcode opcode, const QByteArray &payload = {});
-    void handleReply(const protocol::Reply &reply);
+    void handleReply(const protocol::Reply &reply, const Exchange &request);
     void handleInfo(const protocol::Reply &reply);
     void handleSettings(const protocol::Reply &reply);
     void acceptInstrumentSettings(const protocol::Settings &settings);
     void handleLiveSettings(const protocol::Reply &reply);
     void handleLiveStartRetrySettings(const protocol::Reply &reply);
-    void handleSettingsWrite(const protocol::Reply &reply);
+    void handleSettingsWrite(const protocol::Reply &reply, const Exchange &request);
     bool canSubmitSettings() const noexcept;
     bool canWriteSettings(quint8 requiredWritableMask) const noexcept;
     bool deferUntilSettingsRead(DeferredAction action);
@@ -225,6 +226,7 @@ class Session final : public QObject
     QElapsedTimer downloadClock_;
     QElapsedTimer recordPublishClock_;
     QElapsedTimer liveSettingsClock_;
+    QElapsedTimer settingsReadyClock_;
     protocol::Decoder decoder_;
     Exchange exchange_;
     State state_{State::Disconnected};

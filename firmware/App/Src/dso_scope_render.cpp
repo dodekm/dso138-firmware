@@ -8,17 +8,18 @@
 
 namespace dso {
 namespace {
-constexpr std::uint16_t Black{0x0000U};
-constexpr std::uint16_t White{0xffffU};
-constexpr std::uint16_t Grey{0xbdf7U};
-constexpr std::uint16_t Border{0x7befU};
-constexpr std::uint16_t Grid{0x2104U};
-constexpr std::uint16_t Axis{0x4208U};
-constexpr std::uint16_t Cyan{0x07ffU};
-constexpr std::uint16_t Yellow{0xffe0U};
-constexpr std::uint16_t Green{0x07e0U};
-constexpr std::uint16_t Orange{0xfd20U};
-constexpr std::uint16_t FocusBackground{0x0841U};
+// RGB565. The illuminated focus strip and state badge keep their shapes
+// even in monochrome. The trace is the only yellow element on the grid.
+constexpr std::uint16_t Black{0x0842U};
+constexpr std::uint16_t White{0xF7BEU};
+constexpr std::uint16_t Grey{0xBE19U};
+constexpr std::uint16_t Border{0x534CU};
+constexpr std::uint16_t Grid{0x29C7U};
+constexpr std::uint16_t Axis{0x430BU};
+constexpr std::uint16_t Cyan{0x5F19U};
+constexpr std::uint16_t Yellow{0xFF06U};
+constexpr std::uint16_t Orange{0xFD88U};
+constexpr std::uint16_t Panel{0x10E5U};
 
 // Original, hand-authored row artwork. Each low five bits is one row, left
 // pixel in bit4. Separate lowercase is essential for accurate SI prefixes.
@@ -68,6 +69,27 @@ constexpr std::uint8_t original_glyph_row(char character, std::uint16_t row) noe
     if (character >= 'a' && character <= 'z') {
         return Glyphs[36U + static_cast<unsigned int>(character - 'a')][row];
     }
+    // Inline symbols use a reserved range below ASCII space. They share the
+    // five-bit font decoder, dirty rectangles and opaque text background.
+    constexpr std::uint8_t icons[][7]{
+        {8,12,14,15,14,12,8},    // play
+        {0,27,27,27,27,27,0},    // pause
+        {0,7,4,4,4,28,0},       // rising edge
+        {0,28,4,4,4,7,0},       // falling edge
+        {0,0,8,21,2,0,0},       // scope
+        {0,4,4,5,21,23,31},     // spectrum
+        {14,21,21,23,17,17,14}, // time span
+        {4,14,21,4,21,14,4},    // vertical
+        {0,0,10,31,10,0,0},     // horizontal
+        {4,4,31,4,4,14,0},      // physical input
+        {4,14,31,0,0,0,0},      // trigger position
+        {0,0,4,14,31,0,0},      // level
+        {0,31,23,17,21,31,0},   // storage
+        {4,14,31,17,21,21,0},   // home
+        {0,8,4,2,4,8,0},        // next
+        {31,17,17,4,17,17,31}   // wait
+    };
+    if (character >= 16 && character < 32) { return icons[character - 16][row]; }
     // Punctuation is described by rows rather than a copied font table.
     switch (character) {
     case '\0': case ' ': return 0U;
@@ -101,18 +123,18 @@ constexpr std::uint8_t original_glyph_row(char character, std::uint16_t row) noe
     }
 }
 
-// Pack seven five-bit rows continuously across all 95 printable characters.
+// Pack seven five-bit rows continuously across 16 symbols and 95 printable characters.
 // One trailing byte makes the final two-byte extraction safe. No runtime
 // decompression buffer or state is needed.
 constexpr auto make_font() noexcept
 {
-    std::array<std::uint8_t, 417U> font{};
-    for (std::size_t character{}; character < 95U; ++character) {
+    std::array<std::uint8_t, 487U> font{};
+    for (std::size_t character{}; character < 111U; ++character) {
         for (std::uint16_t row{}; row < 7U; ++row) {
             const auto bit = static_cast<unsigned>(character) * 35U + static_cast<unsigned>(row) * 5U;
             const auto byte = bit / 8U;
             const auto bits = static_cast<std::uint16_t>(
-                std::uint16_t{original_glyph_row(static_cast<char>(character + 32U), row)} << (bit % 8U));
+                std::uint16_t{original_glyph_row(static_cast<char>(character + 16U), row)} << (bit % 8U));
             font[byte] |= static_cast<std::uint8_t>(bits);
             font[byte+1U] |= static_cast<std::uint8_t>(bits >> 8U);
         }
@@ -120,13 +142,13 @@ constexpr auto make_font() noexcept
     return font;
 }
 constexpr auto Font = make_font();
-static_assert(sizeof(Font) == 417U, "Tightly packed printable artwork includes a safe-read sentinel");
+static_assert(sizeof(Font) == 487U, "Tightly packed printable artwork includes a safe-read sentinel");
 
 constexpr std::uint8_t glyph_row(char character, std::uint16_t row) noexcept
 {
     if (character == '\0' || row >= 7U) { return 0U; }
     const auto code = static_cast<unsigned char>(character);
-    const auto index = code >= 32U && code <= 126U ? static_cast<unsigned>(code) - 32U : 31U; // '?'
+    const auto index = code >= 16U && code <= 126U ? static_cast<unsigned>(code) - 16U : 47U; // '?'
     const auto bit = index * 35U + static_cast<unsigned>(row) * 5U;
     const auto byte = bit / 8U;
     const auto bits = std::uint32_t{Font[byte]} | (std::uint32_t{Font[byte+1U]} << 8U);
@@ -135,7 +157,7 @@ constexpr std::uint8_t glyph_row(char character, std::uint16_t row) noexcept
 
 constexpr bool font_matches_artwork() noexcept
 {
-    for (unsigned character{32U}; character <= 126U; ++character) {
+    for (unsigned character{16U}; character <= 126U; ++character) {
         for (std::uint16_t row{}; row < 7U; ++row) {
             if (glyph_row(static_cast<char>(character),row) != original_glyph_row(static_cast<char>(character),row)) { return false; }
         }
@@ -144,14 +166,11 @@ constexpr bool font_matches_artwork() noexcept
 }
 static_assert(font_matches_artwork(), "Every original artwork row must fit five bits and round-trip exactly");
 
-template <std::size_t N>
-void terminate(char (&label)[N]) noexcept
+void terminate(char* label, std::size_t capacity) noexcept
 {
-    bool ended{false};
-    for (std::size_t index{0U}; index < N; ++index) {
-        ended = ended || label[index] == '\0' || index == N - 1U;
-        if (ended) { label[index] = '\0'; }
-    }
+    std::size_t end{};
+    while (end + 1U < capacity && label[end] != '\0') { ++end; }
+    std::memset(label + end, 0, capacity - end);
 }
 
 void paint_span(std::uint16_t* output, std::uint16_t x, std::uint16_t count,
@@ -200,19 +219,21 @@ std::uint16_t marker_top(std::int16_t value) noexcept
 
 struct TextBand final {
     ScreenTextField field;
+    std::uint8_t top;
     std::uint16_t offset, left, right, color;
-    std::uint8_t capacity, top;
+    std::uint8_t capacity;
 };
 constexpr TextBand TextBands[]{
-    {ScreenTextField::Status,offsetof(ScreenSnapshot,status),94U,278U,Green,sizeof(ScreenSnapshot::status),2U},
-    {ScreenTextField::Quality,offsetof(ScreenSnapshot,quality),286U,319U,Yellow,sizeof(ScreenSnapshot::quality),2U},
-    {ScreenTextField::Channel,offsetof(ScreenSnapshot,channel),2U,178U,White,sizeof(ScreenSnapshot::channel),12U},
-    {ScreenTextField::Timebase,offsetof(ScreenSnapshot,timebase),182U,319U,White,sizeof(ScreenSnapshot::timebase),12U},
-    {ScreenTextField::Trigger,offsetof(ScreenSnapshot,trigger),2U,190U,Grey,sizeof(ScreenSnapshot::trigger),22U},
-    {ScreenTextField::Sampling,offsetof(ScreenSnapshot,sampling),194U,319U,Grey,sizeof(ScreenSnapshot::sampling),22U},
-    {ScreenTextField::Record,offsetof(ScreenSnapshot,record),2U,319U,Grey,sizeof(ScreenSnapshot::record),213U},
-    {ScreenTextField::Focus,offsetof(ScreenSnapshot,focus),2U,319U,Cyan,sizeof(ScreenSnapshot::focus),222U},
-    {ScreenTextField::Hint,offsetof(ScreenSnapshot,hint),2U,319U,White,sizeof(ScreenSnapshot::hint),232U}
+    {ScreenTextField::Status,    2U, offsetof(ScreenSnapshot,status),     5U,  76U, Black,  sizeof(ScreenSnapshot::status)},
+    {ScreenTextField::Channel,   2U, offsetof(ScreenSnapshot,channel),   85U, 190U, White,  sizeof(ScreenSnapshot::channel)},
+    {ScreenTextField::Timebase,  2U, offsetof(ScreenSnapshot,timebase), 193U, 287U, White,  sizeof(ScreenSnapshot::timebase)},
+    {ScreenTextField::Quality,   2U, offsetof(ScreenSnapshot,quality),  292U, 319U, Cyan,   sizeof(ScreenSnapshot::quality)},
+    {ScreenTextField::Trigger,  13U, offsetof(ScreenSnapshot,trigger),    5U, 191U, Orange, sizeof(ScreenSnapshot::trigger)},
+    {ScreenTextField::Sampling, 13U, offsetof(ScreenSnapshot,sampling), 193U, 319U, Grey,   sizeof(ScreenSnapshot::sampling)},
+    {ScreenTextField::Record,   23U, offsetof(ScreenSnapshot,record),     5U, 319U, White,  sizeof(ScreenSnapshot::record)},
+    {ScreenTextField::Notice,  212U, offsetof(ScreenSnapshot,notice),     5U, 319U, Grey,   sizeof(ScreenSnapshot::notice)},
+    {ScreenTextField::Focus,   222U, offsetof(ScreenSnapshot,focus),      5U, 319U, Black,  sizeof(ScreenSnapshot::focus)},
+    {ScreenTextField::Hint,    232U, offsetof(ScreenSnapshot,hint),       5U, 319U, White,  sizeof(ScreenSnapshot::hint)}
 };
 static_assert(sizeof(TextBands) / sizeof(TextBands[0]) == ScreenTextFieldCount,
               "Every text field needs one display band");
@@ -227,6 +248,12 @@ constexpr bool text_fields_match_bands() noexcept
     return mapped == ScreenTextAll;
 }
 static_assert(text_fields_match_bands(), "Text fields and display bands must map one-to-one");
+
+// A negative bound denotes a missing trace in either image.
+constexpr std::int16_t first_trace_row(std::int16_t previous, std::int16_t next) noexcept
+{
+    return previous < 0 || (next >= 0 && next < previous) ? next : previous;
+}
 
 constexpr std::uint16_t TileWidth{ScopeTileWidth};
 constexpr unsigned TileCount{ScopeTileCount};
@@ -281,34 +308,22 @@ bool ScopeScreen::begin_job(const ScreenSnapshot& snapshot, std::uint16_t dirty_
     // Public callers supply a dirty field mask, not proof of changed cells.
     // Keep validation ahead of this reset so a rejected replacement preserves
     // the active job's ranges as well as its borrowed pixels and progress.
-    if (!composed) { text_ranges_ = {}; }
-    if (&snapshot != &view_) { view_ = snapshot; }
-    terminate(view_.status); terminate(view_.quality); terminate(view_.channel);
-    terminate(view_.timebase); terminate(view_.trigger); terminate(view_.sampling);
-    terminate(view_.record); terminate(view_.focus); terminate(view_.hint);
-    terminate(view_.zero_label);
+    if (!composed) {
+        // The controller builder already zeros shortened suffixes. For
+        // arbitrary public snapshots, sanitize the entire tail here.
+        text_ranges_ = {};
+        if (&snapshot != &view_) { view_ = snapshot; }
+        auto* const text = reinterpret_cast<char*>(&view_);
+        for (const auto& band : TextBands) {
+            terminate(text + band.offset, band.capacity);
+        }
+        terminate(view_.zero_label, sizeof(view_.zero_label));
+    }
     paint_mode_ = full || !cache_valid_ || view_.zero_y != old_zero_ ||
         view_.trigger_y != old_trigger_y_ ||
         std::memcmp(view_.zero_label,old_zero_label_,sizeof(old_zero_label_)) != 0 ? PaintMode::Full :
         view_.trigger_x != old_trigger_x_ ? PaintMode::Rectangle : PaintMode::Tiles;
-    dirty_text_ = static_cast<std::uint16_t>(dirty_text | (view_.warning != old_warning_ ? 1U : 0U));
-    // A status color change affects every existing glyph, including unchanged
-    // characters outside the formatter's changed substring.
-    if (view_.warning != old_warning_) {
-        text_ranges_[screen_text_index(ScreenTextField::Status)] = {};
-    }
-    if (view_.highlight != old_highlight_) {
-        // Highlight colors affect the entire old/new label, even where text
-        // characters did not change. Public dirty masks cannot express that.
-        if (view_.highlight == ScreenHighlight::Timebase || old_highlight_ == ScreenHighlight::Timebase) {
-            dirty_text_ |= screen_text_mask(ScreenTextField::Timebase);
-            text_ranges_[screen_text_index(ScreenTextField::Timebase)] = {};
-        }
-        if (view_.highlight == ScreenHighlight::Trigger || old_highlight_ == ScreenHighlight::Trigger) {
-            dirty_text_ |= screen_text_mask(ScreenTextField::Trigger);
-            text_ranges_[screen_text_index(ScreenTextField::Trigger)] = {};
-        }
-    }
+    dirty_text_ = dirty_text;
     next_min_ = minimum; next_max_ = maximum;
     pending_count_ = 0U;
     tile_map_ready_ = false; tile_major_active_ = false;
@@ -317,21 +332,38 @@ bool ScopeScreen::begin_job(const ScreenSnapshot& snapshot, std::uint16_t dirty_
     return true;
 }
 
+// Exact ranges also represent uncommitted changes across a cancelled
+// controls pass. Keep one source of truth for both types of repaint.
+// Shared by the full scene and the small control-only pass.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+std::uint16_t ScopeScreen::changed_text() const noexcept
+{
+    std::uint16_t mask{};
+    for (std::size_t i{}; i < ScreenTextFieldCount; ++i) {
+        if (text_ranges_[i].end != 0U) { mask |= static_cast<std::uint16_t>(1U << i); }
+    }
+    return mask;
+}
+
+bool ScopeScreen::begin_controls() noexcept
+{
+    dirty_text_ = changed_text();
+    if (dirty_text_ == 0U) { return false; }
+    paint_mode_ = PaintMode::Controls;
+    x_ = 0U;
+    // Fields before Focus occupy the header. Everything else is below the grid.
+    constexpr auto header_mask = screen_text_mask(ScreenTextField::Focus) - 1U;
+    y_ = (dirty_text_ & header_mask) != 0U ? 0U : 212U;
+    state_ = RenderState::Drawing;
+    return true;
+}
+
 bool ScopeScreen::row_bounds(std::uint16_t y, std::uint16_t& first, std::uint16_t& end) const noexcept
 {
     first = DisplayWidth; end = 0U;
     if (paint_mode_ == PaintMode::Full) { first = 0U; end = DisplayWidth; return x_ < end; }
-    if (view_.highlight != old_highlight_) {
-        if (y == 20U && (old_highlight_ == ScreenHighlight::Timebase || view_.highlight == ScreenHighlight::Timebase)) {
-            first = 182U; end = 319U;
-        }
-        if (y == 30U && (old_highlight_ == ScreenHighlight::Trigger || view_.highlight == ScreenHighlight::Trigger)) {
-            first = 2U; end = 188U;
-        }
-        if (y == 210U && (old_highlight_ == ScreenHighlight::Position || view_.highlight == ScreenHighlight::Position)) {
-            first = ScopePlotX; end = ScopePlotX + ScopePlotWidth;
-        }
-    }
     if (view_.trigger_x != old_trigger_x_ && y >= ScopePlotY && y < ScopePlotY+ScopePlotHeight) {
         // A clipped seven-column stripe covers each triangle and dashed stem.
         // Merge the old and new stripes so both are restored, including gaps.
@@ -345,15 +377,12 @@ bool ScopeScreen::row_bounds(std::uint16_t y, std::uint16_t& first, std::uint16_
             }
         }
     }
-    const auto low = old_min_ < 0 ? next_min_ : next_min_ < 0 ? old_min_ : old_min_ < next_min_ ? old_min_ : next_min_;
+    const auto low = first_trace_row(old_min_, next_min_);
     const auto high = old_max_ > next_max_ ? old_max_ : next_max_;
     if (low >= 0 && y >= ScopePlotY + low && y <= ScopePlotY + high) {
         if (x_ >= ScopePlotX + ScopePlotWidth) { return false; }
-        if (paint_mode_ == PaintMode::Rectangle) {
-            first = ScopePlotX; end = ScopePlotX+ScopePlotWidth; return true;
-        }
         first = ScopePlotX; end = ScopePlotX + ScopePlotWidth;
-        return x_ < end;
+        return true;
     }
     for (const auto& band : TextBands) {
         if ((dirty_text_ & screen_text_mask(band.field)) == 0U ||
@@ -373,7 +402,7 @@ void ScopeScreen::prepare_tiles() noexcept
 {
     // Merge the two footprints in place. A continuous interval may repaint
     // gaps, but every emitted pixel is still rasterized from the current view.
-    const auto low = old_min_ < 0 ? next_min_ : next_min_ < 0 ? old_min_ : old_min_ < next_min_ ? old_min_ : next_min_;
+    const auto low = first_trace_row(old_min_, next_min_);
     const auto high = old_max_ > next_max_ ? old_max_ : next_max_;
     if (low < 0 || high-low+1 < 14) { paint_mode_ = PaintMode::Rectangle; return; }
     for (unsigned tile{}; tile < TileCount; ++tile) {
@@ -397,7 +426,6 @@ void ScopeScreen::commit_image() noexcept
     for (unsigned tile{}; tile < TileCount; ++tile) { old_tiles_[tile] = footprint(view_.waveform,tile); }
     old_min_ = next_min_; old_max_ = next_max_;
     old_zero_ = view_.zero_y; old_trigger_y_ = view_.trigger_y; old_trigger_x_ = view_.trigger_x;
-    old_highlight_ = view_.highlight; old_warning_ = view_.warning;
     std::memcpy(old_zero_label_,view_.zero_label,sizeof(old_zero_label_));
     text_ranges_ = {};
     cache_valid_ = true; state_ = RenderState::Complete;
@@ -409,6 +437,9 @@ bool ScopeScreen::seek_row(std::uint8_t& rows_left) noexcept
     // synchronous spans. Empty rows yield cooperatively to acquisition.
     while (y_ < DisplayHeight && rows_left != 0U) {
         --rows_left;
+        if (paint_mode_ == PaintMode::Controls && y_ == ScopePlotY) {
+            y_ = ScopePlotY + ScopePlotHeight;
+        }
         if (!tile_map_ready_ && paint_mode_ == PaintMode::Tiles && y_ == ScopePlotY && x_ == 0U) {
             prepare_tiles(); tile_map_ready_ = true;
         }
@@ -423,7 +454,12 @@ bool ScopeScreen::seek_row(std::uint8_t& rows_left) noexcept
         }
         x_ = 0U; ++y_;
     }
-    if (y_ == DisplayHeight) { commit_image(); }
+    if (y_ == DisplayHeight) {
+        if (paint_mode_ == PaintMode::Controls) {
+            text_ranges_ = {};
+            state_ = RenderState::Complete;
+        } else { commit_image(); }
+    }
     return false;
 }
 
@@ -485,23 +521,16 @@ void ScopeScreen::raster_span(std::uint16_t x, std::uint16_t y, std::uint16_t* o
 {
     // Every span still emits exactly count pixels. Row classification and
     // glyph decoding are shared; only footprints, never old pixels, are cached.
-    const auto background = y == 31U || y == 211U ? Axis :
-        y >= 221U && y <= 229U ? FocusBackground : Black;
+    const auto background = y >= 220U && y < 231U ? Cyan :
+        y < 11U || y >= 231U ? Panel : y == 31U ? Axis : Black;
     for (std::uint16_t i{}; i < count; ++i) { output[i] = background; }
-    if (y == 31U || y == 211U) { return; }
-    if (y < 30U || y >= 213U) {
-        if (y >= 2U && y < 9U) {
-            text_span(output,x,count,"DSO138",7U,2U,88U,static_cast<std::uint16_t>(y-2U),Cyan);
-        }
+    if (y < 11U) { paint_span(output,x,count,0U,77U,Orange); }
+    if (y < ScopePlotY || y >= ScopePlotY + ScopePlotHeight) {
         for (const auto& band : TextBands) {
             const auto row = static_cast<std::uint16_t>(y-band.top);
             if (row >= 7U) { continue; }
-            auto color = band.color;
-            if (band.offset == offsetof(ScreenSnapshot,status) && view_.warning) { color = Orange; }
-            if ((band.offset == offsetof(ScreenSnapshot,timebase) && view_.highlight == ScreenHighlight::Timebase) ||
-                (band.offset == offsetof(ScreenSnapshot,trigger) && view_.highlight == ScreenHighlight::Trigger)) { color = Cyan; }
             const auto* label = reinterpret_cast<const char*>(&view_) + band.offset;
-            text_span(output,x,count,label,band.capacity,band.left,band.right,row,color);
+            text_span(output,x,count,label,band.capacity,band.left,band.right,row,band.color);
         }
     }
     if (y >= ScopePlotY && y < ScopePlotY + ScopePlotHeight) {
@@ -572,11 +601,6 @@ void ScopeScreen::raster_span(std::uint16_t x, std::uint16_t y, std::uint16_t* o
             paint_span(output,x,count,side == 0U ? 24U : static_cast<std::uint16_t>(ScopePlotX+ScopePlotWidth+distance),
                 side == 0U ? static_cast<std::uint16_t>(28-distance) : 312U,color);
         }
-    }
-    if (view_.highlight == ScreenHighlight::Timebase && y == 20U) { paint_span(output,x,count,182U,319U,Cyan); }
-    if (view_.highlight == ScreenHighlight::Trigger && y == 30U) { paint_span(output,x,count,2U,188U,Cyan); }
-    if (view_.highlight == ScreenHighlight::Position && y == 210U) {
-        paint_span(output,x,count,ScopePlotX,ScopePlotX+ScopePlotWidth,Cyan);
     }
 }
 

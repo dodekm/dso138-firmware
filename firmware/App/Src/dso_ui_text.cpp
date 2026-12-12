@@ -1,4 +1,5 @@
 #include "dso_ui_controller.hpp"
+#include "dso_acquisition.hpp"
 #include "dso_physical_settings.hpp"
 #include "dso_scope_screen.hpp"
 #include "dso_u64_division.hpp"
@@ -110,9 +111,8 @@ static_assert(label_equals(compact_label(CalibrationFailurePool, CalibrationFail
 // std::string storage. SI case remains significant throughout the screen.
 class ScreenTextBuilder final {
 public:
-    ScreenTextBuilder(char* buffer, std::uint16_t size, std::uint16_t& dirty,
-                      ScreenTextField field, ScreenTextRange& range) noexcept
-        : data_{buffer}, dirty_{dirty}, range_{range}, size_{size}, field_{field}
+    ScreenTextBuilder(char* buffer, std::uint16_t size, ScreenTextRange& range) noexcept
+        : data_{buffer}, range_{range}, size_{size}
     {
     }
 
@@ -123,17 +123,15 @@ public:
 #endif
     ~ScreenTextBuilder() noexcept
     {
-        if (!old_ended_ && data_[used_] != '\0') {
+        if (data_[used_] != '\0') {
             auto tail = used_;
             while (tail + 1U < size_ && data_[tail] != '\0') {
-                ++tail;
+                // A short LCD span can start after the first terminator.
+                data_[tail++] = '\0';
             }
-            change(used_, tail); // Erase every previously visible suffix glyph.
+            range_.include(used_, tail); // Erase every previously visible suffix glyph.
         }
         data_[used_] = '\0';
-        if (changed_) {
-            dirty_ |= screen_text_mask(field_);
-        }
     }
 
     ScreenTextBuilder(const ScreenTextBuilder&) = delete;
@@ -145,9 +143,8 @@ public:
         // Terminate once, after composition: intermediate add() calls must not
         // erase old bytes before the exact comparison reaches them.
         while (*value != '\0' && used_ + 1U < size_) {
-            old_ended_ = old_ended_ || data_[used_] == '\0';
-            if (old_ended_ || data_[used_] != *value) {
-                change(used_, static_cast<std::uint16_t>(used_ + 1U));
+            if (data_[used_] != *value) {
+                range_.include(used_, static_cast<std::uint16_t>(used_ + 1U));
             }
             data_[used_++] = *value++;
         }
@@ -196,23 +193,14 @@ public:
     }
 
 private:
-    void change(std::uint16_t first, std::uint16_t end) noexcept
-    {
-        changed_ = true;
-        range_.include(first, end);
-    }
     char* data_;
-    std::uint16_t& dirty_;
     ScreenTextRange& range_;
     std::uint16_t size_;
     std::uint16_t used_{};
-    ScreenTextField field_;
-    bool changed_{};
-    bool old_ended_{};
 };
 
 struct LabelLayout {
-    std::uint8_t offset;
+    std::uint16_t offset;
     std::uint8_t capacity;
 };
 
@@ -226,7 +214,8 @@ constexpr LabelLayout Labels[]{
     {offsetof(ScreenSnapshot, sampling), sizeof(ScreenSnapshot::sampling)},
     {offsetof(ScreenSnapshot, record), sizeof(ScreenSnapshot::record)},
     {offsetof(ScreenSnapshot, focus), sizeof(ScreenSnapshot::focus)},
-    {offsetof(ScreenSnapshot, hint), sizeof(ScreenSnapshot::hint)}
+    {offsetof(ScreenSnapshot, hint), sizeof(ScreenSnapshot::hint)},
+    {offsetof(ScreenSnapshot, notice), sizeof(ScreenSnapshot::notice)}
 };
 static_assert(sizeof(Labels) == ScreenTextFieldCount * sizeof(LabelLayout));
 static_assert([] {
@@ -238,7 +227,6 @@ static_assert([] {
 
 struct SceneLabels {
     ScreenSnapshot& scene;
-    std::uint16_t& dirty;
     ScreenTextRange* ranges;
 
 #if defined(__GNUC__)
@@ -249,7 +237,7 @@ struct SceneLabels {
         const auto index = screen_text_index(field);
         const auto layout = Labels[index];
         auto* const label = reinterpret_cast<char*>(&scene) + layout.offset;
-        return ScreenTextBuilder{label, layout.capacity, dirty, field, ranges[index]};
+        return ScreenTextBuilder{label, layout.capacity, ranges[index]};
     }
 
 #if defined(__GNUC__)
@@ -275,6 +263,10 @@ void timebase(ScreenTextBuilder& text, std::uint32_t microseconds) noexcept
 const char* mode_name(TriggerMode mode) noexcept
 {
     return mode == TriggerMode::Auto ? "AUTO" : mode == TriggerMode::Normal ? "NORMAL" : "SINGLE";
+}
+void trigger_label(ScreenTextBuilder& label, TriggerMode mode, TriggerEdge edge, std::uint16_t level) noexcept
+{
+    label.add(mode_name(mode)).add(edge == TriggerEdge::Rising ? "  \x12 ADC " : "  \x13 ADC ").number(level);
 }
 const char* coupling_name(InputCoupling coupling) noexcept
 {
@@ -341,30 +333,34 @@ const char* calibration_failure(const CalibrationSession& session) noexcept
 }
 }
 
-void ScopeController::format_measurements() noexcept
+// Keep measurement pages out of the larger scene formatter's live range.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+void ScopeController::format_measurements(ScreenTextField destination) noexcept
 {
-    const SceneLabels labels{screen_.view_, dirty_labels_, &screen_.composed_text_range(ScreenTextField::Status)};
-    auto text = labels.edit(ScreenTextField::Record);
+    const SceneLabels labels{screen_.view_, screen_.text_ranges_.data()};
+    auto text = labels.edit(destination);
     const auto* result = measurements();
-    if (result == nullptr) { text.add("No measurements"); return; }
+    if (result == nullptr) { text.add("No data"); return; }
     if (result->adc_clipped) {
-        text.add("ADC CLIP: rails ").number(result->rail_low_samples + result->rail_high_samples);
-        text.add("  F -- CLIP; volts invalid");
+        text.add("ADC CLIP   ").number(result->rail_low_samples + result->rail_high_samples);
+        text.add(" rail hits");
         return;
     }
     const auto page = ui_.settings().measurement_view;
     if (page == MeasurementView::Frequency) {
         text.add("F "); frequency(text, *result);
-        text.add("  periods ").number(result->periods);
+        text.add("  N ").number(result->periods);
         if (result->periods != 0U) {
             text.add("  P ").decimal(result->minimum_period_q16, 65536U).add("..");
-            text.decimal(result->maximum_period_q16, 65536U).add(" samples");
+            text.decimal(result->maximum_period_q16, 65536U).add(" smp");
         }
         return;
     }
     if (page == MeasurementView::Amplitude) {
         if (result->voltage_available) {
-            text.add("PP "); voltage(text, static_cast<std::int64_t>(result->peak_to_peak_microvolts));
+            text.add("Vpp "); voltage(text, static_cast<std::int64_t>(result->peak_to_peak_microvolts));
         } else {
             text.add("PP ").number(result->peak_to_peak_codes).add("c");
         }
@@ -382,8 +378,8 @@ void ScopeController::format_measurements() noexcept
     }
     text.add("F "); frequency(text, *result);
     if (result->voltage_available) {
-        text.add(" RMS "); voltage(text, static_cast<std::int64_t>(result->rms_microvolts));
-        text.add(" PP "); voltage(text, static_cast<std::int64_t>(result->peak_to_peak_microvolts));
+        text.add("   RMS "); voltage(text, static_cast<std::int64_t>(result->rms_microvolts));
+        text.add("   Vpp "); voltage(text, static_cast<std::int64_t>(result->peak_to_peak_microvolts));
     } else {
         text.add(" ADC RMS ").decimal(result->rms_code_q16, 65536U).add("c PP ").number(result->peak_to_peak_codes).add("c");
     }
@@ -396,40 +392,20 @@ void ScopeController::format_scene() noexcept
     // changing any field; the attached foreground controller is its sole writer.
     screen_.cancel();
     auto& scene = screen_.view_;
-    const SceneLabels labels{scene, dirty_labels_, &screen_.composed_text_range(ScreenTextField::Status)};
-    // Reset fields in place. A whole-aggregate temporary costs another 296B
-    // stack frame in unoptimized target builds; every label is replaced below.
+    const SceneLabels labels{scene, screen_.text_ranges_.data()};
+    // Compose in place. Avoid a second snapshot on the foreground stack.
     scene.zero_y = -1; scene.trigger_y = -1; scene.trigger_x = -1;
     scene.zero_label[0] = '\0';
-    scene.highlight = ScreenHighlight::None;
     scene.epoch = revision_;
     scene.waveform = retained.valid && analysis_.projection.available ? &analysis_.projection : nullptr;
-    const auto state = ui_.state();
     const auto& settings = ui_.settings();
-    const bool single = settings.mode == TriggerMode::Single;
-    const char* status = "HOLD";
-    if (state == UiRunState::Fault) { status = "FAULT"; }
-    else if (ui_.wants_run()) {
-        switch (state) {
-        case UiRunState::Acquiring:
-        case UiRunState::ArmPending: status = single ? "ARM" : "RUN"; break;
-        case UiRunState::FrameReady: status = "FRAME"; break;
-        case UiRunState::WaitingForControls: status = "WAIT INPUT"; break;
-        case UiRunState::WaitingForBackend: status = "WAIT BACK"; break;
-        default: status = "ARM"; break;
-        }
-    }
-    labels.set(ScreenTextField::Status, status);
     const auto kind = retained.valid ? retained.calibration.kind : CalibrationKind::Unavailable;
     const bool spectrum = ui_.domain() == Domain::Spectrum;
-    const bool fft_running = spectrum && acquisition_running();
-    const char* fft_issue = nullptr;
     if (spectrum) {
         const auto* spectrum_result = analysis_.spectrum.result();
-        auto quality = labels.edit(ScreenTextField::Quality);
-        quality.add("FFT");
+        labels.set(ScreenTextField::Quality, "FFT");
         labels.set(ScreenTextField::Channel, "FFT 512 HANN AC");
-        labels.set(ScreenTextField::Timebase, "dBFS ADC peak: 2048");
+        labels.set(ScreenTextField::Timebase, "0dBFS=2048 ADC");
         auto peak = labels.edit(ScreenTextField::Trigger);
         if (spectrum_result != nullptr && spectrum_result->available && spectrum_result->peak_available) {
             peak.add("Pk "); microhertz(peak, analysis_.spectrum.peak_frequency_microhertz()); peak.add(" ");
@@ -447,8 +423,8 @@ void ScopeController::format_scene() noexcept
             scene.zero_y = static_cast<std::int16_t>(SpectrumPlotTop);
         } else {
             labels.set(ScreenTextField::Sampling, "df --");
-            if (fft_running) { fft_issue = "HOLD for FFT"; }
-            else if (!retained.valid) { fft_issue = "FFT needs a held record"; }
+            const char* fft_issue;
+            if (!retained.valid) { fft_issue = "FFT needs a held record"; }
             else if (retained.metadata.capture.length < SpectrumLength) {
                 fft_issue = "FFT needs 512 samples";
             }
@@ -460,153 +436,214 @@ void ScopeController::format_scene() noexcept
             labels.set(ScreenTextField::Record, fft_issue);
             scene.zero_label[0] = '\0';
         }
-        scene.trigger_y = -1; scene.trigger_x = -1;
     } else {
-    labels.set(ScreenTextField::Quality, kind == CalibrationKind::Measured ? "CAL" : kind == CalibrationKind::Nominal ? "NOM" : "RAW");
-    const auto& physical = retained.valid ? retained.metadata.physical : ui_.physical();
-    auto channel = labels.edit(ScreenTextField::Channel);
-    channel.add(coupling_name(physical.coupling)).add(" ");
-    if (kind == CalibrationKind::Unavailable && physical.microvolts_per_div != 0U) { channel.add("SEN "); }
-    if (physical.microvolts_per_div != 0U) { voltage(channel, physical.microvolts_per_div); channel.add("/div"); }
-    else { channel.add("RANGE UNKNOWN"); }
-    auto time = labels.edit(ScreenTextField::Timebase);
-    timebase(time, scope_timebase_us(ui_.settings().timebase_index));
-    const auto mode = retained.valid ? retained.metadata.capture.mode : settings.mode;
-    const auto edge = retained.valid ? retained.metadata.capture.edge : settings.edge;
-    const auto level = retained.valid ? retained.metadata.capture.level : settings.trigger_level_code;
-    auto trigger = labels.edit(ScreenTextField::Trigger);
-    trigger.add(mode_name(mode)).add(edge == TriggerEdge::Rising ? " R C" : " F C").number(level);
-    if (retained.valid) { trigger.add(retained.metadata.edge_triggered ? " TRIG" : " FREE"); }
-    if (retained.valid) {
-        auto sampling = labels.edit(ScreenTextField::Sampling);
-        const auto divider = std::uint64_t{retained.metadata.timing.divider};
-        if (divider >= 14062500U) {
-            sampling.add("dt ").decimal(divider * 1000U, retained.metadata.timing.timer_hz).add("ms");
-        }
-        else if (retained.metadata.timing.timer_hz >= divider * 1000U) {
-            sampling.decimal(retained.metadata.timing.timer_hz, divider * 1000U).add("kS/s");
-        }
-        else { sampling.decimal(retained.metadata.timing.timer_hz, divider).add("S/s"); }
-        format_measurements();
-        std::int32_t zero{}, threshold{};
-        const auto viewport = view();
-        if (kind == CalibrationKind::Unavailable) {
-            std::memcpy(scene.zero_label, "REF", sizeof("REF"));
-            if (project_code_y(2048U, retained.metadata, retained.calibration, viewport, zero) &&
-                zero >= 0 && zero < ScopePlotHeight) {
-                scene.zero_y = static_cast<std::int16_t>(zero);
+        labels.set(ScreenTextField::Quality, kind == CalibrationKind::Measured ? "CAL" : kind == CalibrationKind::Nominal ? "NOM" : "RAW");
+        const auto& physical = retained.valid ? retained.metadata.physical : ui_.physical();
+        auto channel = labels.edit(ScreenTextField::Channel);
+        channel.add(coupling_name(physical.coupling)).add(" ");
+        if (retained.valid && kind == CalibrationKind::Unavailable) { channel.add("SEN "); }
+        if (physical.microvolts_per_div != 0U) { voltage(channel, physical.microvolts_per_div); channel.add("/div"); }
+        else { channel.add("Set range"); }
+        auto time = labels.edit(ScreenTextField::Timebase);
+        timebase(time, scope_timebase_us(settings.timebase_index));
+        const auto mode = retained.valid ? retained.metadata.capture.mode : settings.mode;
+        const auto edge = retained.valid ? retained.metadata.capture.edge : settings.edge;
+        const auto level = retained.valid ? retained.metadata.capture.level : settings.trigger_level_code;
+        auto trigger = labels.edit(ScreenTextField::Trigger);
+        trigger_label(trigger, mode, edge, level);
+        if (retained.valid) {
+            trigger.add(retained.metadata.edge_triggered ? " TRIG" : " FREE");
+            auto sampling = labels.edit(ScreenTextField::Sampling);
+            const auto divider = std::uint64_t{retained.metadata.timing.divider};
+            if (divider >= 14062500U) {
+                sampling.add("dt ").decimal(divider * 1000U, retained.metadata.timing.timer_hz).add("ms");
+            }
+            else if (retained.metadata.timing.timer_hz >= divider * 1000U) {
+                sampling.decimal(retained.metadata.timing.timer_hz, divider * 1000U).add("kS/s");
+            }
+            else { sampling.decimal(retained.metadata.timing.timer_hz, divider).add("S/s"); }
+            format_measurements(ScreenTextField::Record);
+            std::int32_t zero{}, threshold{};
+            const auto viewport = view();
+            if (kind == CalibrationKind::Unavailable) {
+                std::memcpy(scene.zero_label, "REF", sizeof("REF"));
+                if (project_code_y(2048U, retained.metadata, retained.calibration, viewport, zero) &&
+                    zero >= 0 && zero < ScopePlotHeight) {
+                    scene.zero_y = static_cast<std::int16_t>(zero);
+                }
+            } else {
+                std::memcpy(scene.zero_label, "0V", sizeof("0V"));
+                zero = ScopePlotHeight / 2 + settings.vertical_offset_pixels;
+                if (zero >= 0 && zero < ScopePlotHeight) { scene.zero_y = static_cast<std::int16_t>(zero); }
+            }
+            if (project_code_y(level, retained.metadata, retained.calibration, viewport, threshold) &&
+                threshold >= 0 && threshold < ScopePlotHeight) {
+                scene.trigger_y = static_cast<std::int16_t>(threshold);
+            }
+            std::int64_t trigger_x{};
+            if (project_trigger_x(retained.metadata, viewport, trigger_x) &&
+                trigger_x >= 0 && trigger_x <= ScopePlotWidth) {
+                scene.trigger_x = static_cast<std::int16_t>(trigger_x == ScopePlotWidth ? ScopePlotWidth - 1U : trigger_x);
             }
         } else {
-            std::memcpy(scene.zero_label, "0V", sizeof("0V"));
-            zero = ScopePlotHeight / 2 + settings.vertical_offset_pixels;
-            if (zero >= 0 && zero < ScopePlotHeight) { scene.zero_y = static_cast<std::int16_t>(zero); }
+            labels.set(ScreenTextField::Sampling, "NO RECORD");
+            labels.set(ScreenTextField::Record, "No trace");
         }
-        if (project_code_y(level, retained.metadata, retained.calibration, viewport, threshold) &&
-            threshold >= 0 && threshold < ScopePlotHeight) {
-            scene.trigger_y = static_cast<std::int16_t>(threshold);
-        }
-        std::int64_t trigger_x{};
-        if (project_trigger_x(retained.metadata, viewport, trigger_x) &&
-            trigger_x >= 0 && trigger_x <= ScopePlotWidth) {
-            scene.trigger_x = static_cast<std::int16_t>(trigger_x == ScopePlotWidth ? ScopePlotWidth - 1U : trigger_x);
-        }
-    } else {
-        labels.set(ScreenTextField::Sampling, "NO RECORD");
-        labels.set(ScreenTextField::Record, "No record");
     }
+}
+
+namespace {
+// The footer and SEL dispatch use the same transition. Only fields reached
+// by SEL need a destination label. Setup opens its branches with + or -.
+const char* next_field(UiFocus focus) noexcept
+{
+    switch (next_focus(focus)) {
+    case UiFocus::TriggerMode:           return "Trigger";
+    case UiFocus::Domain:                return "View";
+    case UiFocus::Measurements:          return "Readings";
+    case UiFocus::Setup:                 return "Setup";
+    case UiFocus::TriggerPosition:       return "Trig pos";
+    case UiFocus::VerticalPosition:      return "Vertical";
+    case UiFocus::HorizontalPosition:    return "Pan";
+    case UiFocus::Calibration:           return "DC cal";
+    case UiFocus::CalibrationReference:  return "Ref";
+    case UiFocus::CalibrationTolerance:  return "Tolerance";
+    case UiFocus::CalibrationCapture:    return "Capture";
+    default:                             return "Time";
     }
+}
+}
+
+// The plot describes a completed record. These four bands describe the
+// operator's current choices, even while a trigger is outstanding.
+void ScopeController::format_controls() noexcept
+{
+    const SceneLabels labels{screen_.view_, screen_.text_ranges_.data()};
+    const auto& settings = ui_.settings();
+    const auto field = ui_.focus();
+    const auto& frame = retained_frame_;
+    const bool running = ui_.wants_run();
+    const bool active = acquisition_running();
+    const bool single = settings.mode == TriggerMode::Single;
+    const bool remote = active && host_.request != 0U;
+    const bool waiting = active && settings.mode != TriggerMode::Auto &&
+        acquisition_.capture_.state() == CaptureState::Armed;
+    const bool fault = ui_.state() == UiRunState::Fault;
+    const auto stage = calibration_session_.state();
+
+    labels.set(ScreenTextField::Status, fault ? "! FAULT" : remote ? "\x1f USB" :
+        !running ? "\x11 HOLD" : ui_.state() == UiRunState::ArmPending ? "\x1f START" :
+        waiting ? (single ? "\x1f ARMED" : "\x1f NORMAL") :
+        !ui_.physical_ready() ? "! SWITCH" : ui_.capture_inhibited() ? "! PAUSED" : "\x10 RUN");
+
     auto focus = labels.edit(ScreenTextField::Focus);
-    switch (ui_.focus()) {
-    case UiFocus::Timebase: focus.add("NEXT TIME "); timebase(focus, scope_timebase_us(settings.timebase_index)); scene.highlight = ScreenHighlight::Timebase; break;
-    case UiFocus::TriggerMode: focus.add("NEXT MODE ").add(mode_name(settings.mode)); scene.highlight = ScreenHighlight::Trigger; break;
-    case UiFocus::TriggerEdge: focus.add("NEXT EDGE ").add(settings.edge == TriggerEdge::Rising ? "RISING" : "FALLING"); scene.highlight = ScreenHighlight::Trigger; break;
-    case UiFocus::TriggerLevel: focus.add("NEXT LEVEL CODE ").number(settings.trigger_level_code); scene.highlight = ScreenHighlight::Trigger; break;
-    case UiFocus::TriggerPosition: focus.add("TRIG POS ").decimal(settings.trigger_position_permille, 10U).add("%");
-        scene.highlight = ScreenHighlight::Position; break;
-    case UiFocus::VerticalPosition: focus.add("VERT ").signed_number(settings.vertical_offset_pixels).add("px"); scene.highlight = ScreenHighlight::Position; break;
-    case UiFocus::HorizontalPosition: focus.add("PAN ").signed_number(settings.horizontal_offset_samples).add(" samples  SEL back"); scene.highlight = ScreenHighlight::Position; break;
-    case UiFocus::Setup: focus.add("SETUP  + TRIG/POS  - STORE/CAL"); break;
-    case UiFocus::Measurements:
-        focus.add("MEAS ").add(measurement_view_name(settings.measurement_view));
-        if (settings.measurement_view == MeasurementView::Amplitude && measurements() != nullptr && measurements()->amplitude_valid) {
-            focus.add(" PK "); voltage(focus, static_cast<std::int64_t>(measurements()->peak_microvolts));
-        }
-        focus.add(" +/- page");
+    switch (field) {
+    case UiFocus::Timebase:
+        focus.add("\x16 TIME   +/- ").add(ui_.domain() == Domain::Spectrum ? "Next  " : frame.valid && !running ? "Zoom  " : "Scale  ");
+        timebase(focus, scope_timebase_us(settings.timebase_index));
         break;
-    case UiFocus::Storage:
-        focus.add("STORE ").add(storage_action_name(ui_.storage_action()));
-        focus.add("  ").add(storage_status_name(storage_.status));
-        break;
-    case UiFocus::CalibrationReference:
-        focus.add("REF ").signed_number(ui_.reference_microvolts()).add("uV STEP ").number(ui_.calibration_edit_step()).add("uV");
-        break;
-    case UiFocus::CalibrationTolerance:
-        focus.add("TOL ").number(ui_.tolerance_microvolts()).add("uV STEP ").number(ui_.calibration_edit_step()).add("uV  SEL back");
-        break;
-    case UiFocus::Calibration:
-        focus.add("CAL ").add(calibration_action_name(ui_.calibration_action()));
-        focus.add("  ").add(calibration_stage(calibration_session_.state()));
+    case UiFocus::TriggerMode:
+        focus.add("TRIGGER   + Mode ").add(mode_name(settings.mode))
+             .add(settings.edge == TriggerEdge::Rising ? "    - Edge \x12 Rising" : "    - Edge \x13 Falling");
         break;
     case UiFocus::Domain:
-        focus.add(ui_.domain() == Domain::Spectrum ? "SPECTRUM  - Scope" : "SCOPE  + Spectrum");
+        focus.add(ui_.domain() == Domain::Spectrum ? "\x15 SPECTRUM     - Scope" : "\x14 SCOPE     + Spectrum");
         break;
+    case UiFocus::Measurements:
+        focus.add("READINGS   +/- ").add(measurement_view_name(settings.measurement_view));
+        if (settings.measurement_view == MeasurementView::Amplitude && measurements() != nullptr && measurements()->amplitude_valid) {
+            focus.add("   Peak "); voltage(focus, static_cast<std::int64_t>(measurements()->peak_microvolts));
+        }
+        break;
+    case UiFocus::Setup: focus.add("SETUP  + Level/position  - Store/DC cal"); break;
+    case UiFocus::TriggerLevel: focus.add("\x1b LEVEL  +/- ADC ").number(settings.trigger_level_code); break;
+    case UiFocus::TriggerPosition: focus.add("\x1a TRIG POS   +/- ").decimal(settings.trigger_position_permille, 10U).add("%"); break;
+    case UiFocus::VerticalPosition: focus.add("\x17 VERTICAL    +/- ").signed_number(settings.vertical_offset_pixels).add(" px"); break;
+    case UiFocus::HorizontalPosition: focus.add("\x18 PAN    +/- ").signed_number(settings.horizontal_offset_samples).add(" samples"); break;
+    case UiFocus::Storage: focus.add("\x1c STORE   +/- ").add(storage_action_name(ui_.storage_action())); break;
+    case UiFocus::CalibrationReference:
+    case UiFocus::CalibrationTolerance:
+        if (field == UiFocus::CalibrationReference) { focus.add("REF +/- ").signed_number(ui_.reference_microvolts()); }
+        else { focus.add("TOL +/- ").number(ui_.tolerance_microvolts()); }
+        focus.add("uV    Step ").number(ui_.calibration_edit_step()).add("uV");
+        break;
+    case UiFocus::Calibration: focus.add("DC CAL   +/- ").add(calibration_action_name(ui_.calibration_action())); break;
+    case UiFocus::CalibrationCapture: focus.add("SAMPLE DC    - Edit ref     + Review"); break;
     default: break;
     }
-    const char* hint = nullptr;
-    scene.warning = false;
-    if (fault_ != UiControllerFault::None) {
-        hint = retained.valid ? "FAULT: OK retry; record kept" : "FAULT: OK retry; no record";
-        scene.warning = true;
+
+    auto hint = labels.edit(ScreenTextField::Hint);
+    if (ui_.confirmation_pending()) {
+        const auto* command = field == UiFocus::Storage ? storage_action_name(ui_.storage_action()) : "INSTALL IN RAM";
+        labels.edit(ScreenTextField::Notice).add("Confirm ").add(command).add("?");
+        hint.add("OK confirm    SEL or +/- cancel");
+        return;
     }
-    else if (ui_.confirmation_pending()) {
-        hint = "OK confirm  SEL or +/- cancel";
-        scene.warning = true;
+    // A local key restores the pre-USB selection before dispatch.
+    const bool local_single = host_.override_active ? host_.prior_settings.mode == TriggerMode::Single : single;
+    const char* ok = running ? (waiting || remote || single ? "Stop" : "Hold") : local_single ? "Arm" : "Run";
+    if (!remote && ui_.tool_selected()) {
+        // A completed one-shot enters Hold as soon as this scene commits.
+        ok = running || (ui_.state() != UiRunState::Hold && ui_.state() != UiRunState::FrameReady) ? "Hold" :
+            field == UiFocus::Calibration || field == UiFocus::Storage ? "Select" : "Step";
     }
-    else if (ui_.focus() == UiFocus::Storage) {
-        hint = storage_.status == UiStorageStatus::Disabled ? "Storage off" :
-            storage_.status == UiStorageStatus::Error ? "Storage error. OK retry" :
-            storage_.status == UiStorageStatus::HoldRequired ? "HOLD to save" :
-            "+/- action  OK select  SEL next";
+    hint.add("SEL \x1e ").add(next_field(field)).add("    Hold SEL \x1d Time    OK ").add(ok);
+    if (field == UiFocus::Measurements && ui_.domain() == Domain::Spectrum && !active && frame.valid && !fault &&
+        !host_.override_active && ui_.physical_ready()) {
+        format_measurements(ScreenTextField::Notice);
+        return;
     }
-    else if (ui_.focus() == UiFocus::CalibrationReference || ui_.focus() == UiFocus::CalibrationTolerance || ui_.focus() == UiFocus::Calibration) {
-        auto details = labels.edit(ScreenTextField::Record);
-        details.add("DC CAL ").add(calibration_stage(calibration_session_.state()));
-        if (calibration_session_.state() == CalibrationSessionState::Verified || calibration_session_.state() == CalibrationSessionState::Installed ||
-            calibration_session_.fit_status() == CalibrationStatus::ValidationFailed) {
-            details.add(" ERR ").number(calibration_session_.validation_error_microvolts()).add("uV TOL ")
+    auto note = labels.edit(ScreenTextField::Notice);
+    if (fault) { note.add("Retry   Hold SEL then OK"); }
+    else if (remote || host_.override_active) { note.add("USB   Keys use local settings"); }
+    else if (!ui_.physical_ready()) { note.add("Check switches"); }
+    else if (field == UiFocus::Storage) {
+        if (stage == CalibrationSessionState::Installed && storage_.status == UiStorageStatus::Idle) {
+            note.add("Installed in RAM   Save to keep");
+        } else { note.add("Last result  ").add(storage_status_name(storage_.status)); }
+    } else if (field >= UiFocus::Calibration) {
+        note.add(calibration_stage(stage)).add("  ");
+        if (calibration_status_ == UiCalibrationStatus::Disabled) { note.add("Board ID needed"); }
+        else if (calibration_status_ == UiCalibrationStatus::HoldRequired) { note.add("Hold"); }
+        else if (calibration_status_ == UiCalibrationStatus::ReferenceRequired) { note.add("Hold fresh DC"); }
+        else if (calibration_status_ == UiCalibrationStatus::Error &&
+                 calibration_session_.status() == CalibrationSessionStatus::State) { note.add("Rejected"); }
+        else if (stage == CalibrationSessionState::Verified || stage == CalibrationSessionState::Installed ||
+                 calibration_session_.fit_status() == CalibrationStatus::ValidationFailed) {
+            note.add("Err ").number(calibration_session_.validation_error_microvolts()).add("uV  Tol ")
                 .number(calibration_session_.validation_tolerance_microvolts()).add("uV");
+        } else if (calibration_status_ == UiCalibrationStatus::Error) { note.add(calibration_failure(calibration_session_)); }
+        else if (field == UiFocus::CalibrationCapture) {
+            note.add(settings.mode == TriggerMode::Auto ? "Run then Hold   + Review" : "Use Auto for DC");
         }
-        hint = ui_.focus() == UiFocus::CalibrationReference ? "DC: +/- value; OK digit" :
-            ui_.focus() == UiFocus::CalibrationTolerance ? "+/- tol; OK digit; check 3" :
-            "+/- action  OK select  SEL next";
-        if (calibration_status_ == UiCalibrationStatus::Disabled) { hint = "Board ID needed"; }
-        else if (calibration_status_ == UiCalibrationStatus::HoldRequired) { hint = "Wait for HOLD; OK"; }
-        else if (calibration_status_ == UiCalibrationStatus::ReferenceRequired) { hint = "HOLD fresh, steady, unclipped DC"; }
-        else if (calibration_status_ == UiCalibrationStatus::Error) { hint = calibration_failure(calibration_session_); }
-    }
-    else if (spectrum) {
-        scene.warning = fft_running || fft_issue != nullptr;
-        hint = fft_running && fft_issue == nullptr ? "HOLD for FFT" : "Hold SEL: Timebase";
-    }
-    else if (plan_.support != ScopeTimebaseSupport::CircularDma) { hint = "Capture unavailable; view only"; scene.warning = true; }
-    else if (!config_.acquisition_enabled) { hint = "Hardware disabled"; scene.warning = true; }
-    else if (!ui_.physical_ready()) { hint = "Switches settling"; scene.warning = true; }
-    else if (retained.valid && !same_physical_settings(retained.metadata.physical, ui_.physical())) {
-        hint = "OLD range/coupling held";
-        scene.warning = true;
-    }
-    else if (measurements() != nullptr && measurements()->adc_clipped) { hint = "ADC clip: amp/freq invalid"; scene.warning = true; }
-    else if (measurements() != nullptr && measurements()->input_ac_coupled) { hint = "AC-coupled RMS/mean"; }
-    else if (settings.measurement_view == MeasurementView::Frequency) { hint = "F clock nominal; alias risk"; }
-    else if (retained.valid && kind == CalibrationKind::Unavailable) { hint = "RAW: no volts"; scene.warning = true; }
-    else if (retained.valid && analysis_.projection.interpolated) { hint = "Interpolated trace"; }
-    if (hint != nullptr) {
-        labels.set(ScreenTextField::Hint, hint);
-    } else {
-        auto help = labels.edit(ScreenTextField::Hint);
-        help.add("Hold SEL: Timebase  +/- select  OK ")
-            .add(single ? (ui_.wants_run() ? "stop" : "arm") : "run/hold");
-    }
+        else { note.add("DC only   Keep range fixed"); }
+    } else if (!config_.acquisition_enabled) { note.add("Hardware disabled"); }
+    else if (ui_.capture_inhibited()) { note.add("Capture unavailable"); }
+    else if (waiting) {
+        note.add("Waiting for edge");
+        if (frame.valid) { note.add("   Last trace"); }
+    } else if (frame.valid && !same_physical_settings(frame.metadata.physical, ui_.physical())) {
+        note.add("Old trace   Next ").add(coupling_name(ui_.physical().coupling)).add(" ");
+        voltage(note, ui_.physical().microvolts_per_div); note.add("/div");
+    } else if (!frame.valid) { note.add("\x19 Check range and coupling"); }
+    else if (!active && ui_.domain() == Domain::Scope && !analysis_.projection.visible) {
+        note.add("Off screen   Check Pan / Vertical");
+    } else if (frame.timebase_index != settings.timebase_index) {
+        note.add("Recorded "); timebase(note, scope_timebase_us(frame.timebase_index));
+        note.add("   Next "); timebase(note, scope_timebase_us(settings.timebase_index));
+    } else if (frame.metadata.capture.mode != settings.mode || frame.metadata.capture.edge != settings.edge ||
+               frame.metadata.capture.level != settings.trigger_level_code) {
+        trigger_label(note.add("Next "), settings.mode, settings.edge, settings.trigger_level_code);
+    } else if (ui_.domain() == Domain::Spectrum) { note.add("View - for Scope"); }
+    else if (measurements() != nullptr && measurements()->adc_clipped) { note.add("Clip   Raise V/div"); }
+    else if (ui_.physical().coupling == InputCoupling::Ground) { note.add("GND   Try DC or AC"); }
+    else if (frame.calibration.kind == CalibrationKind::Unavailable) { note.add("Raw ADC codes"); }
+    else if (analysis_.projection.interpolated) { note.add("Interpolated trace"); }
+    else if (measurements() != nullptr && measurements()->frequency_status == FrequencyStatus::InsufficientCycles) {
+        note.add("Few cycles   Increase time/div");
+    } else if (settings.measurement_view == MeasurementView::Frequency) { note.add("Nominal clock   Alias risk"); }
+    else if (ui_.physical().coupling == InputCoupling::Ac) { note.add("AC coupled"); }
+    else { note.add("Time > Trigger > View > Readings > Setup"); }
 }
 
 } // namespace dso

@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "studio_style.hpp"
 #include "window_format.hpp"
 #include "trigger_controls.hpp"
 #include "instrument_codes.hpp"
@@ -93,6 +94,7 @@ void MainWindow::onConnectionChanged(bool connected)
 void MainWindow::onLiveStateChanged(bool active, const QString &description)
 {
     liveTiming_->hide();
+    live_->setIcon(studio::icon(active ? studio::Symbol::Stop : studio::Symbol::Play));
     live_->setText(active ? QStringLiteral("Stop live") : QStringLiteral("Start live"));
     live_->setProperty("accent", active ? "danger" : "primary");
     live_->style()->unpolish(live_);

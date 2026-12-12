@@ -25,6 +25,7 @@ function(dso_compile_options target)
 endfunction()
 
 add_library(dso_capture STATIC
+    "${DSO_SHARED_INCLUDE_DIR}/dso_timebase_contract.hpp"
     "${DSO_SHARED_INCLUDE_DIR}/dso_adc_contract.hpp"
     "${DSO_SHARED_INCLUDE_DIR}/dso_capture_contract.hpp"
     "${DSO_SHARED_INCLUDE_DIR}/dso_calibration_contract.hpp"
@@ -45,6 +46,7 @@ target_link_libraries(dso_capture
 dso_compile_options(dso_capture)
 
 add_library(dso_protocol STATIC
+    "${DSO_SHARED_INCLUDE_DIR}/dso_timebase_contract.hpp"
     src/instrument_codes.hpp
     src/protocol_request_payload.hpp
     src/wire_endian.hpp
@@ -112,6 +114,7 @@ add_library(dso_ui STATIC
     src/window_capture_files.cpp
     src/window_format.cpp src/window_format.hpp
     src/window_records.cpp
+    src/studio_style.cpp src/studio_style.hpp
     src/window_ui.cpp
     src/window.cpp src/window.hpp)
 target_link_libraries(dso_ui

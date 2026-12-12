@@ -57,18 +57,11 @@ std::int32_t multiply_q15(std::int32_t value, std::int16_t coefficient) noexcept
 
 std::int16_t fft_sine_q15(std::uint16_t phase) noexcept
 {
-    const auto wrapped = static_cast<std::uint16_t>(phase & 511U);
-    const auto quadrant = static_cast<std::uint16_t>(wrapped >> 7U);
-    const auto offset = static_cast<std::uint16_t>(wrapped & 127U);
-    if (quadrant == 0U) { return kSineQuarterQ15[offset]; }
-    if (quadrant == 1U) {
-        return kSineQuarterQ15[static_cast<std::uint16_t>(128U - offset)];
-    }
-    if (quadrant == 2U) {
-        return static_cast<std::int16_t>(-kSineQuarterQ15[offset]);
-    }
-    return static_cast<std::int16_t>(
-        -kSineQuarterQ15[static_cast<std::uint16_t>(128U - offset)]);
+    // Bit 7 reflects the quarter-wave index. Bit 8 selects the sign.
+    const auto offset = static_cast<std::uint16_t>(phase & 127U);
+    const auto index = (phase & 128U) != 0U ? 128U - offset : offset;
+    const auto value = kSineQuarterQ15[index];
+    return (phase & 256U) != 0U ? static_cast<std::int16_t>(-value) : value;
 }
 
 std::int16_t fft_cosine_q15(std::uint16_t phase) noexcept

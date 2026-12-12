@@ -31,6 +31,12 @@ static_assert(SchemaOffset == MagicOffset + 4U &&
 bool busy(StorageState state) noexcept { return state == StorageState::Scanning || state == StorageState::Saving; }
 bool same(const StorageRecord& a, const StorageRecord& b) noexcept
 { return a.valid && b.valid && a.bank == b.bank && a.bytes == b.bytes && a.crc == b.crc && a.generation == b.generation; }
+std::uint32_t payload_word_crc(std::uint32_t crc, const std::uint8_t (&word)[2],
+                               std::uint16_t count) noexcept
+{
+    crc = checksum::crc32_ieee_update_byte(crc, word[0]);
+    return count == 2U ? checksum::crc32_ieee_update_byte(crc, word[1]) : crc;
+}
 }
 
 bool SnapshotStorage::port_valid(bool writing) const noexcept
@@ -59,7 +65,7 @@ bool SnapshotStorage::begin_save(StorageSource source, std::uint16_t bytes) noex
     const auto latest = record_.valid ? record_.generation : 0U;
     if (latest == UINT32_MAX) { error_ = StorageError::GenerationExhausted; return false; }
     generation_ = latest + 1U;
-    source_ = source; bytes_ = bytes; page_ = 0U; offset_ = 0U; crc_ = checksum::Crc32IeeeInitial;
+    source_ = source; bytes_ = bytes; offset_ = 0U; crc_ = checksum::Crc32IeeeInitial;
     phase_ = Phase::StagePayload; state_ = StorageState::Saving; result_ = StorageResult::None; error_ = StorageError::None;
     return true;
 }
@@ -89,7 +95,7 @@ bool SnapshotStorage::program_word(std::uint32_t offset, std::uint16_t value) no
     if (binary::read_u16_le(word) != value) { fail(StorageError::VerificationFailure); return false; }
     return true;
 }
-void SnapshotStorage::next_scan_bank(bool valid, bool blank) noexcept
+void SnapshotStorage::finish_scan(bool valid, bool blank) noexcept
 {
     record_.valid = valid;
     if (!valid) {
@@ -110,7 +116,7 @@ void SnapshotStorage::inspect_header() noexcept
                       binary::read_u16_le(header_.data() + storage_header::SchemaOffset) != StorageSchema ||
                       binary::read_u16_le(header_.data() + storage_header::HeaderBytesOffset) != StorageHeaderBytes)) {
         unsupported_ = 1U;
-        next_scan_bank(false); return;
+        finish_scan(false); return;
     }
     bool padding = true;
     for (std::uint16_t i{storage_header::ReservedOffset}; i < storage_header::CommitOffset; ++i) {
@@ -121,7 +127,7 @@ void SnapshotStorage::inspect_header() noexcept
     if (!committed || !padding || generation == 0U || length == 0U || length > StoragePayloadReadMaximum ||
         binary::read_u32_le(header_.data() + storage_header::HeaderCrcOffset) != checksum::crc32_ieee(
             header_.data(), storage_header::HeaderCrcBytes)) {
-        next_scan_bank(false); return;
+        finish_scan(false); return;
     }
     record_ = {generation, binary::read_u32_le(header_.data() + storage_header::PayloadCrcOffset),
                static_cast<std::uint16_t>(length), 0U, false};
@@ -155,27 +161,37 @@ StorageStep SnapshotStorage::step(std::uint16_t word_budget) noexcept
             if (offset_ == StorageHeaderBytes) { inspect_header(); }
             break;
         case Phase::ScanBlank:
+        case Phase::VerifyErase: {
             if (!read_word(offset_, word)) { break; }
-            if (binary::read_u16_le(word) != 0xffffU) { next_scan_bank(false); break; }
+            const bool scanning = phase_ == Phase::ScanBlank;
+            if (binary::read_u16_le(word) != 0xffffU) {
+                if (scanning) { finish_scan(false); }
+                else { fail(StorageError::VerificationFailure); }
+                break;
+            }
             offset_ = static_cast<std::uint16_t>(offset_ + 2U);
-            if (offset_ == StorageBankBytes) { next_scan_bank(false, true); }
+            if (offset_ == StoragePageBytes) {
+                if (scanning) { finish_scan(false, true); }
+                else {
+                    phase_ = Phase::WritePayload; offset_ = 0U; crc_ = checksum::Crc32IeeeInitial;
+                }
+            }
             break;
+        }
         case Phase::ScanPayload:
         case Phase::VerifyPayload:
         case Phase::VerifyCommitPayload: {
             if (!read_word(StorageHeaderBytes + offset_, word)) { break; }
             const auto count = static_cast<std::uint16_t>(std::uint32_t{record_.bytes} - offset_ < 2U ? 1U : 2U);
             if (count == 1U && word[1] != 0xffU) {
-                if (phase_ == Phase::ScanPayload) { next_scan_bank(false); } else { fail(StorageError::VerificationFailure); }
+                if (phase_ == Phase::ScanPayload) { finish_scan(false); } else { fail(StorageError::VerificationFailure); }
                 break;
             }
-            for (std::uint16_t i{}; i < count; ++i) {
-                crc_ = checksum::crc32_ieee_update_byte(crc_, word[i]);
-            }
+            crc_ = payload_word_crc(crc_, word, count);
             offset_ = static_cast<std::uint16_t>(offset_ + count);
             if (offset_ == record_.bytes) {
                 const auto valid = checksum::crc32_ieee_finalize(crc_) == record_.crc;
-                if (phase_ == Phase::ScanPayload) { next_scan_bank(valid); }
+                if (phase_ == Phase::ScanPayload) { finish_scan(valid); }
                 else if (!valid) { fail(StorageError::VerificationFailure); }
                 else if (phase_ == Phase::VerifyPayload) { phase_ = Phase::Commit; }
                 else {
@@ -195,34 +211,20 @@ StorageStep SnapshotStorage::step(std::uint16_t word_budget) noexcept
             offset_ = static_cast<std::uint16_t>(offset_ + count);
             if (offset_ == bytes_) {
                 record_ = {}; mounted_ = false;
-                page_ = 0U; offset_ = 0U; phase_ = Phase::Erase;
+                offset_ = 0U; phase_ = Phase::Erase;
             }
             break;
         }
         case Phase::Erase:
-            if (!port_.erase_page(port_.context, page_)) { fail(StorageError::EraseFailure); }
-            else { phase_ = Phase::VerifyErase; offset_ = static_cast<std::uint16_t>(page_ * StoragePageBytes); }
+            if (!port_.erase_page(port_.context, 0U)) { fail(StorageError::EraseFailure); }
+            else { phase_ = Phase::VerifyErase; offset_ = 0U; }
             progress.erased = true; progress.state = state_; return progress;
-        case Phase::VerifyErase:
-            if (!read_word(offset_, word)) { break; }
-            if (binary::read_u16_le(word) != 0xffffU) { fail(StorageError::VerificationFailure); break; }
-            offset_ = static_cast<std::uint16_t>(offset_ + 2U);
-            if (offset_ == (std::uint16_t{page_} + 1U) * StoragePageBytes) {
-                ++page_;
-                if (page_ == StoragePagesPerBank) {
-                    phase_ = Phase::WritePayload; offset_ = 0U; crc_ = checksum::Crc32IeeeInitial;
-                }
-                else { phase_ = Phase::Erase; }
-            }
-            break;
         case Phase::WritePayload: {
             const auto count = static_cast<std::uint16_t>(std::uint32_t{bytes_} - offset_ < 2U ? 1U : 2U);
             word[0] = staged_payload_[offset_];
             word[1] = count == 2U ? staged_payload_[offset_ + 1U] : 0xffU;
             if (!program_word(StorageHeaderBytes + offset_, binary::read_u16_le(word))) { break; }
-            for (std::uint16_t i{}; i < count; ++i) {
-                crc_ = checksum::crc32_ieee_update_byte(crc_, word[i]);
-            }
+            crc_ = payload_word_crc(crc_, word, count);
             offset_ = static_cast<std::uint16_t>(offset_ + count);
             if (offset_ == bytes_) { make_header(); phase_ = Phase::WriteHeader; offset_ = 0U; }
             break;

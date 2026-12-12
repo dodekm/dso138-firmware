@@ -193,7 +193,6 @@ private:
         SpectrumAnalyzer spectrum{};
         MeasurementEngine measurement{};
     };
-    static bool stored_calibration(void*, std::uint16_t, std::uint8_t*, std::uint16_t) noexcept;
     static bool staged_calibration(void*, std::uint16_t, std::uint8_t*, std::uint16_t) noexcept;
     void start_storage(StorageCommand command) noexcept;
     void calibrate(const CalibrationRequest& request) noexcept;
@@ -212,12 +211,13 @@ private:
     void arm(std::uint32_t request) noexcept;
     void begin_copy() noexcept;
     void poll_acquisition() noexcept;
-    void redraw() noexcept;
+    void redraw(bool controls_only = false) noexcept;
     void begin_spectrum() noexcept;
     void present() noexcept;
     void finish_presentation() noexcept;
     void format_scene() noexcept;
-    void format_measurements() noexcept;
+    void format_controls() noexcept;
+    void format_measurements(ScreenTextField destination) noexcept;
     [[nodiscard]] ProjectionSettings view() const noexcept;
     DmaAcquisition& acquisition_;
     ScopeScreen& screen_;
@@ -243,9 +243,6 @@ private:
     HostControlState host_{};
     RetainedFrameState retained_frame_{};
     std::uint32_t revision_{1U};
-    // Exact formatter changes accumulate until a renderer accepts the scene.
-    // A cancelled physical job independently invalidates the screen's cache.
-    std::uint16_t dirty_labels_{ScreenTextAll};
     AnalysisWorkspace analysis_{};
     StorageState storage_{};
     CalibrationSession calibration_session_{};

@@ -23,7 +23,7 @@ bool ScopeStorage::begin_open() noexcept
     if (state_ == ScopeStorageState::Disabled) { error_ = ScopeStorageError::Disabled; return false; }
     if (state_ == ScopeStorageState::Opening || state_ == ScopeStorageState::Saving) { return false; }
     published_ = false; unsupported_ = false; result_ = ScopeStorageResult::None;
-    error_ = ScopeStorageError::None; offset_ = 0U; header_bytes_ = 0U;
+    error_ = ScopeStorageError::None; offset_ = 0U;
     if (!journal_.begin_scan()) { fail(ScopeStorageError::Journal); return false; }
     phase_ = Phase::Scan; state_ = ScopeStorageState::Opening;
     return true;
@@ -81,7 +81,7 @@ bool ScopeStorage::produce(void* context, std::uint16_t offset, std::uint8_t* ou
 void ScopeStorage::inspect_header(const StorageRecord& candidate) noexcept
 {
     SavedRecord decoded{};
-    if (!decode_saved_header(header_.data(), header_bytes_, board_identity_, decoded) ||
+    if (!decode_saved_header(header_.data(), SavedRecordHeaderBytes, board_identity_, decoded) ||
         saved_record_size(decoded) != candidate.bytes) {
         if (little16(header_.data() + 4U) != SavedRecordCurrentSchema) { unsupported_ = true; }
         finish_without_record();
@@ -105,7 +105,7 @@ void ScopeStorage::candidate_valid() noexcept
 
 void ScopeStorage::finish_without_record() noexcept
 {
-    offset_ = 0U; header_bytes_ = 0U;
+    offset_ = 0U;
     state_ = ScopeStorageState::Ready;
     result_ = journal_.result() == StorageResult::Empty ? ScopeStorageResult::Empty : ScopeStorageResult::NoValidRecord;
     error_ = unsupported_ ? ScopeStorageError::UnsupportedFormat : ScopeStorageError::None;
@@ -151,54 +151,45 @@ ScopeStorageStep ScopeStorage::step(std::uint16_t word_budget) noexcept
         if (candidate == nullptr) {
             finish_without_record(); break;
         }
-        if (phase_ == Phase::CandidatePrefix) {
-            if (candidate->bytes < 8U) { finish_without_record(); continue; }
-            const auto remaining = static_cast<std::uint16_t>(8U - offset_);
-            const auto available = static_cast<std::uint16_t>(word_budget - progress.words);
-            const auto limit = static_cast<std::uint16_t>(available > 16U ? 32U : available * 2U);
-            const auto count = limit < remaining ? limit : remaining;
-            if (!journal_.read(*candidate, offset_, header_.data() + offset_, count)) { fail(ScopeStorageError::ReadFailure); break; }
-            offset_ = static_cast<std::uint16_t>(offset_ + count);
-            progress.words = static_cast<std::uint16_t>(progress.words + (count + 1U) / 2U);
-            if (offset_ != 8U) { continue; }
+        const bool prefix = phase_ == Phase::CandidatePrefix;
+        const bool calibration = phase_ == Phase::CandidateCalibration;
+        constexpr std::uint16_t PrefixBytes{8U};
+        if (prefix && candidate->bytes < PrefixBytes) { finish_without_record(); continue; }
+
+        const auto size = prefix ? PrefixBytes : calibration ? record_.calibration_bytes : SavedRecordHeaderBytes;
+        const auto remaining = static_cast<std::uint16_t>(size - offset_);
+        const auto available = static_cast<std::uint16_t>(word_budget - progress.words);
+        const auto limit = static_cast<std::uint16_t>(available > 16U ? 32U : available * 2U);
+        const auto count = limit < remaining ? limit : remaining;
+        if (count == 0U) { break; }
+        const auto payload_offset = static_cast<std::uint16_t>(
+            (calibration ? SavedRecordHeaderBytes : 0U) + offset_);
+        auto* const bytes = calibration ? calibration_.data() : header_.data();
+        if (!journal_.read(*candidate, payload_offset, bytes + offset_, count)) {
+            fail(ScopeStorageError::ReadFailure);
+            break;
+        }
+        offset_ = static_cast<std::uint16_t>(offset_ + count);
+        progress.words = static_cast<std::uint16_t>(progress.words + (count + 1U) / 2U);
+        if (offset_ != size) { continue; }
+
+        if (prefix) {
             const auto schema = little16(header_.data() + 4U);
             const auto declared = little16(header_.data() + 6U);
             if (header_[0] != 'S' || header_[1] != 'C' || header_[2] != 'P' || header_[3] != '1') {
                 unsupported_ = true; finish_without_record(); continue;
             }
-            if (schema == SavedRecordCurrentSchema && declared == SavedRecordHeaderBytes) { header_bytes_ = SavedRecordHeaderBytes; }
-            else { unsupported_ = true; finish_without_record(); continue; }
-            if (candidate->bytes < header_bytes_) { finish_without_record(); continue; }
-            offset_ = 0U; phase_ = Phase::CandidateHeader;
-            continue;
-        }
-        if (phase_ == Phase::CandidateHeader) {
-            const auto remaining = static_cast<std::uint16_t>(header_bytes_ - offset_);
-            const auto available = static_cast<std::uint16_t>(word_budget - progress.words);
-            const auto limit = static_cast<std::uint16_t>(available > 16U ? 32U : available * 2U);
-            const auto count = limit < remaining ? limit : remaining;
-            if (count == 0U) { break; }
-            if (!journal_.read(*candidate, offset_, header_.data() + offset_, count)) { fail(ScopeStorageError::ReadFailure); break; }
-            offset_ = static_cast<std::uint16_t>(offset_ + count);
-            progress.words = static_cast<std::uint16_t>(progress.words + (count + 1U) / 2U);
-            if (offset_ == header_bytes_) { inspect_header(*candidate); }
-            continue;
-        }
-        if (phase_ == Phase::CandidateCalibration) {
-            const auto remaining = static_cast<std::uint16_t>(record_.calibration_bytes - offset_);
-            const auto available = static_cast<std::uint16_t>(word_budget - progress.words);
-            const auto limit = static_cast<std::uint16_t>(available > 16U ? 32U : available * 2U);
-            const auto count = limit < remaining ? limit : remaining;
-            if (count == 0U) { break; }
-            if (!journal_.read(*candidate, static_cast<std::uint16_t>(SavedRecordHeaderBytes + offset_),
-                               calibration_.data() + offset_, count)) { fail(ScopeStorageError::ReadFailure); break; }
-            offset_ = static_cast<std::uint16_t>(offset_ + count);
-            progress.words = static_cast<std::uint16_t>(progress.words + (count + 1U) / 2U);
-            if (offset_ == record_.calibration_bytes) {
-                if (calibration_record_valid(calibration_.data(), record_.calibration_bytes, board_identity_)) { candidate_valid(); }
-                else { finish_without_record(); }
+            if (schema != SavedRecordCurrentSchema || declared != SavedRecordHeaderBytes) {
+                unsupported_ = true; finish_without_record(); continue;
             }
-            continue;
+            if (candidate->bytes < SavedRecordHeaderBytes) { finish_without_record(); continue; }
+            offset_ = 0U; phase_ = Phase::CandidateHeader;
+        } else if (!calibration) {
+            inspect_header(*candidate);
+        } else if (calibration_record_valid(calibration_.data(), record_.calibration_bytes, board_identity_)) {
+            candidate_valid();
+        } else {
+            finish_without_record();
         }
     }
     progress.state = state_;

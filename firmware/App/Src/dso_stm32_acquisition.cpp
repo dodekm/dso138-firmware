@@ -69,7 +69,11 @@ bool stop_dma(void*) noexcept
     context.backend = Backend::None;
     context.expected_count = 0U;
     __DMB();
-    return stopped && context.error_latch == 0U;
+    // Report the old epoch's error once. A subsequent explicit retry still
+    // has to verify the timer, DMA and ADC are off before preparing a new one.
+    const bool clean = stopped && context.error_latch == 0U;
+    if (stopped) { context.error_latch = 0U; }
+    return clean;
 }
 
 bool stop_acquisition(void* value) noexcept
@@ -155,7 +159,6 @@ bool prepare(void*, const TimebasePlan& plan) noexcept
     // Freezing TIM2 limits debug-side damage, but a halt still INVALIDATES the
     // real-time epoch: never claim continuity through a debugging session.
     __HAL_DBGMCU_FREEZE_TIM2();
-    context.error_latch = 0U;
     HAL_NVIC_ClearPendingIRQ(DMA1_Channel1_IRQn);
     context.backend = Backend::Fast;
     context.prescaler = plan.prescaler; context.period = plan.period;

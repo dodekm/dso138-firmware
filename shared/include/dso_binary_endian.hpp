@@ -25,9 +25,10 @@ inline void write_u16_le(std::uint8_t* bytes, std::uint16_t value) noexcept
 }
 inline void write_u32_le(std::uint8_t* bytes, std::uint32_t value) noexcept
 {
-    for (unsigned i{}; i < 4U; ++i) {
-        bytes[i] = static_cast<std::uint8_t>(value >> (8U * i));
-    }
+    bytes[0] = static_cast<std::uint8_t>(value);
+    bytes[1] = static_cast<std::uint8_t>(value >> 8U);
+    bytes[2] = static_cast<std::uint8_t>(value >> 16U);
+    bytes[3] = static_cast<std::uint8_t>(value >> 24U);
 }
 inline std::uint64_t read_u64_le(const std::uint8_t* bytes) noexcept
 {

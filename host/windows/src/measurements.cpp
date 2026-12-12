@@ -59,6 +59,13 @@ FrequencyEstimate estimateFrequency(const Capture &capture, std::uint16_t low,
         result.status = MeasurementFrequencyStatus::Clipped;
         return result;
     }
+    // Periodic pickup in a grounded record does not describe the input.
+    // Use the frozen coupling even if the switch has since moved.
+    if (capture.metadata.coupling == instrument_code::code(instrument_code::InputCoupling::Ground))
+    {
+        result.status = MeasurementFrequencyStatus::Grounded;
+        return result;
+    }
     const double amplitude = static_cast<double>(high - low);
     if (amplitude < 8.0)
     {

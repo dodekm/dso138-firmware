@@ -1,4 +1,83 @@
-# Front-panel navigation verification
+# Front-panel controls
+
+The current [software candidate](front-panel-review.md) keeps the trace visible
+throughout both Setup branches. The following LCD images were reconstructed
+from the C++ renderer with simulated inputs. No board photographs are used.
+
+| Adjusting the edge in HOLD | Waiting for a Single trigger |
+|---|---|
+| ![Trigger mode and rising edge](manual/screens/trigger.png) | ![Armed, waiting for edge, OK Stop](manual/screens/waiting.png) |
+
+## Navigation map
+
+Tap **SEL** to advance along a row. Hold **SEL** for 450 ms after qualification
+to return to Time without changing the view or starting a capture. The first
+tap takes effect as soon as the press qualifies. There are no required chords.
+
+| Route | Fields in order |
+|---|---|
+| Main | Time → Trigger → View → Readings → Setup → Time |
+| Setup **+** | Level → Trig pos → Vertical → Pan → Time |
+| Setup **−** | Store → DC cal → Ref → Tolerance → Sample DC → Time |
+
+The highlighted line identifies the active setting. The bottom line names
+the next field and the action of **OK**. **RESET** resets hardware.
+
+| Field | Key actions |
+|---|---|
+| Time | **+** increases time/div. **−** decreases it. In HOLD this zooms the waveform and sets the next acquisition scale. Spectrum keeps the recorded frequency axis. |
+| Trigger | **+** cycles Auto → Normal → Single → Auto. **−** toggles the edge. Entering Single stops a run. Press **OK** to arm. |
+| View | **+** Spectrum, **−** Scope. To return to a live waveform, select Scope, choose Auto and press **OK** if held. |
+| Readings | **+** and **−** step between Overview, Amplitude, RMS/Mean and Freq. In Spectrum the selected time-domain reading appears below the plot. |
+| Setup | **+** enters Level. **−** enters Store. Release before editing the first field. |
+| Level and Trig pos | Adjust the ADC threshold by 16 codes or the pre-trigger fraction by 2.5 percentage points. |
+| Vertical and Pan | **+** moves the reference down by two pixels or pans 16 samples later. **−** reverses the movement. Return both to zero to recover a missing trace. |
+| Store | Select Save Config, Load Config, Save Cal or Restore Cal. Loads take one **OK** in HOLD. Saves require two. |
+| DC cal | Select Begin, Accept Ref, Install or Abort. Install needs confirmation and changes RAM only. |
+| Ref and Tolerance | **OK** cycles the decimal step in HOLD. **+** and **−** adjust microvolts. |
+| Sample DC | **OK** runs or holds. **−** returns to Ref. **+** selects Accept Ref for review. A separate **OK** submits the held point. |
+
+Numeric edits repeat after 400 ms and then at 80 ms intervals. Mode, edge,
+view, page and command choices require separate presses. In Store, DC cal,
+Ref and Tolerance, the first **OK** stops a run. Release before selecting a
+command. At confirmation, **+** or **−** cancels without changing the choice.
+**SEL** cancels and moves on. Overlap, input discontinuity and a physical
+range change cancel confirmation. Release all keys before retrying.
+
+## What belongs to the displayed record
+
+| Zooming a held record | Calibration installed, save still optional |
+|---|---|
+| ![Two periods viewed at 200 microseconds per division](manual/screens/twoperiods.png) | ![Installed in RAM, Save to keep](manual/screens/installed.png) |
+
+**START** means a pending start is waiting for a coherent display. **ARMED**
+means Single is waiting for the edge. In Normal or Single, **OK Stop** cancels
+the wait from an ordinary field. **Last trace** identifies an earlier record.
+After a completed Single, **OK Arm** requests the next one.
+
+During HOLD, compare **Recorded** and **Next**. Changing time/div does not
+add samples. A physical switch change leaves the held conversion intact.
+**Old trace** gives the next input setting. If **Check switches** appears,
+let the slides settle. In a recoverable fault, correct the cause, hold
+**SEL**, release and press **OK** to retry.
+
+A local key restores local settings before acting on a USB override. **SEL**
+returns control without editing a value. During a host capture **OK** stops
+the request without starting a local capture.
+
+For DC calibration use Auto, DC coupling and a fixed range. Begin opens
+Ref. For each of the two fitting voltages and the independent check, set
+Ref and Tolerance, then run and hold a fresh record at Sample DC. Review
+and accept each point. Check the error before confirming Install. At Store,
+confirm Save Cal separately to keep the profile across restart. See the
+[operator manual](manual/dso138-user-manual.pdf) for reference requirements.
+
+## Earlier grouped firmware
+
+The remaining sections record earlier builds and their bench results. The
+old Domain label, separate Trigger edge field and button counts apply to
+those images only. See the [current comparison](front-panel-review.md) for
+the new navigation and qualification limits.
 
 The front panel keeps the plot visible while changing settings. The main
 cycle is **Timebase → Trigger mode → Domain → Measurements → Setup**. From

@@ -12,6 +12,7 @@
 #include <QEvent>
 #include <QLabel>
 #include <QSignalBlocker>
+#include <QStringList>
 #include <QTabWidget>
 #include <QTimer>
 #include <algorithm>
@@ -93,6 +94,7 @@ void MainWindow::showRecord(int index, bool preserveView)
     if (plots_->currentWidget() == spectrum_)
         spectrum_->setCapture(rec.capture);
     source_->setText(rec.source);
+    source_->setToolTip(rec.source);
     const auto &m = rec.capture->metadata;
     const double sampleRate =
         (m.timerHz && m.divider) ? static_cast<double>(m.timerHz) / m.divider : 0.0;
@@ -100,36 +102,26 @@ void MainWindow::showRecord(int index, bool preserveView)
     const QString triggerEdge = (m.flags & instrument_code::capture_flags::EdgeTriggered) == 0
                                     ? QStringLiteral("no edge")
                                 : triggerEdgeText(m.triggerEdge);
-    const QString frozenSettings = m.extendedSettingsValid != 0
-                                       ? QStringLiteral("%1 · trigger level %2 ADC")
-                                             .arg(m.timebaseCatalogueId == timebase_contract::ClassicCatalogueId &&
-                                                          m.timebaseIndex < classicTimebases.size()
-                                                      ? timebaseText(classicTimebases[m.timebaseIndex])
-                                                      : QStringLiteral("Timebase index %1 (catalogue %2)")
-                                                            .arg(m.timebaseIndex)
-                                                            .arg(m.timebaseCatalogueId))
-                                             .arg(m.triggerLevel)
-                                       : QStringLiteral("Timebase and trigger level unavailable");
-    const QString triggerPosition = m.count > 1
-                                        ? QStringLiteral("Trigger sample %1/%2 · %3% pre-trigger")
-                                              .arg(m.pretrigger)
-                                              .arg(m.count - 1)
-                                              .arg(100.0 * m.pretrigger / (m.count - 1), 0, 'f', 1)
-                                        : QStringLiteral("Trigger position unavailable for one sample");
-    const QString interval = m.hostIntervalBeforeMs == UnavailableHostIntervalMs
-                                  ? QStringLiteral("Host interval before this record: —")
-                                  : QStringLiteral("Host interval before this record: %1 ms")
-                                        .arg(m.hostIntervalBeforeMs);
-    recordInfo_->setText(QStringLiteral("%1 samples  ·  %2 pre-trigger\n%3  ·  epoch %4\n%5 / %6\n%7\n%8\n%9")
-                             .arg(rec.capture->raw.size())
-                             .arg(m.pretrigger)
-                             .arg(rateText(sampleRate))
-                             .arg(m.acquisitionEpoch)
-                             .arg(triggerMode)
-                             .arg(triggerEdge)
-                             .arg(frozenSettings)
-                             .arg(triggerPosition)
-                             .arg(interval));
+    const auto missing = QStringLiteral("—");
+    const bool classic = m.timebaseCatalogueId == timebase_contract::ClassicCatalogueId &&
+                         m.timebaseIndex < classicTimebases.size();
+    const QString timebase = !m.extendedSettingsValid ? missing
+        : classic ? timebaseText(classicTimebases[m.timebaseIndex])
+                  : QStringLiteral("Index %1 · set %2").arg(m.timebaseIndex).arg(m.timebaseCatalogueId);
+    // Match the static field column in buildCaptureCard. Plain lines keep the
+    // history panel aligned without laying out a rich text table per record.
+    const QStringList values{
+        rateText(sampleRate),
+        QString::number(m.acquisitionEpoch),
+        QStringLiteral("%1 · %2").arg(triggerMode, triggerEdge),
+        timebase,
+        m.extendedSettingsValid ? QStringLiteral("%1 ADC").arg(m.triggerLevel) : missing,
+        m.count > 1 ? QStringLiteral("%1 / %2").arg(m.pretrigger).arg(m.count - 1) : missing,
+        m.count > 1 ? QStringLiteral("%1%").arg(100.0 * m.pretrigger / (m.count - 1), 0, 'f', 1) : missing,
+        m.hostIntervalBeforeMs == UnavailableHostIntervalMs ? missing
+            : QStringLiteral("%1 ms").arg(m.hostIntervalBeforeMs)};
+    recordInfo_->setText(values.join(QLatin1Char('\n')));
+    recordInfo_->setToolTip(recordInfo_->text());
     const QString cal = m.calibrationKind == instrument_code::code(instrument_code::CalibrationKind::Measured)
                             ? QStringLiteral("Measured calibration")
                         : m.calibrationKind == instrument_code::code(instrument_code::CalibrationKind::Nominal)
@@ -159,8 +151,14 @@ void MainWindow::showRecord(int index, bool preserveView)
     analysisLabels_.duty->setText(stats.dutyCycleFraction
         ? QStringLiteral("%1%").arg(100.0 * *stats.dutyCycleFraction, 0, 'f', 1)
         : QStringLiteral("—"));
+    frequencyReadout_->setText(analysisLabels_.frequency->text());
+    peakReadout_->setText(analysisLabels_.peakToPeak->text());
+    rmsReadout_->setText(analysisLabels_.rms->text());
+    dutyReadout_->setText(analysisLabels_.duty->text());
     const auto quality = periodicQuality(stats.frequencyStatus);
     analysisLabels_.quality->setText(quality);
+    frequencyReadout_->setToolTip(quality);
+    dutyReadout_->setToolTip(quality);
     analysisLabels_.quality->setVisible(!quality.isEmpty());
     updateControls();
 }

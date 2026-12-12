@@ -84,7 +84,6 @@ void DmaAcquisition::fail(AcquisitionFault reason) noexcept
     fault_ = reason;
     add_saturated(statistics_.faults);
     if (reason == AcquisitionFault::Transport) { add_saturated(statistics_.transport_faults); }
-    if (reason == AcquisitionFault::PhysicalChange) { add_saturated(statistics_.physical_change_faults); }
     state_ = AcquisitionState::Fault;
 }
 
@@ -105,8 +104,7 @@ bool DmaAcquisition::start(const AcquisitionRequest& request) noexcept
     if (!capture_.arm(request.capture, 0U)) { return false; }
     state_ = AcquisitionState::Stopped;
     fault_ = AcquisitionFault::None;
-    static_cast<void>(quiesce());
-    if (!port_.prepare(port_.context, request.timing) ||
+    if (!quiesce() || !port_.prepare(port_.context, request.timing) ||
         !port_.arm_dma(port_.context, workspace_.dma.samples, DmaRingSamples)) {
         fail(AcquisitionFault::PortFailure); return false;
     }
@@ -166,13 +164,17 @@ void DmaAcquisition::poll() noexcept
     }
 }
 
-void DmaAcquisition::physical_update(const PanelUpdate& update) noexcept
+AcquisitionStopResult DmaAcquisition::physical_update(const PanelUpdate& update) noexcept
 {
-    if (state_ != AcquisitionState::Running) { return; }
-    if (!update.ready || update.invalidate_acquisition ||
-        !same_physical_settings(update.settings, metadata_.physical)) {
-        fail(AcquisitionFault::PhysicalChange);
+    if (state_ != AcquisitionState::Running ||
+        (update.ready && !update.invalidate_acquisition &&
+         same_physical_settings(update.settings, metadata_.physical))) {
+        return AcquisitionStopResult::Inactive;
     }
+    // A normal switch transition must leave the stopped workspace usable
+    // for HOLD, export, settings and the next acquisition.
+    add_saturated(statistics_.physical_change_faults);
+    return stop();
 }
 
 AcquisitionStopResult DmaAcquisition::stop() noexcept

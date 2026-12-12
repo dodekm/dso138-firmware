@@ -1,6 +1,12 @@
 # Building
 
-For the Windows application, see [Studio build and package instructions](../host/windows/README.md#build-and-package). The current board-specific firmware measurements are in [Configured Studio 2 firmware](#configured-studio-2-firmware).
+For the Windows application, see [Studio build and package instructions](../host/windows/README.md#build-and-package). The Studio 2 bring-up measurements are in [Configured Studio 2 firmware](#configured-studio-2-firmware).
+
+The latest configured size comparison and memory breakdown are in
+[Firmware Flash footprint](flash-footprint.md). The [front-panel candidate](front-panel-review.md)
+uses 64,320 bytes in the enabled Debug and Release profiles, with 192 bytes
+free before the journal. Keep the public builds and previous bench measurements
+below separate from this comparison.
 
 ## Toolchain
 
@@ -78,7 +84,7 @@ live settings and acquisition commands. The configured build size
 includes those commands. See the [Studio 2 engineering plan](studio-2-design.md)
 for verification scope.
 
-### Current architecture-refactor worktree build
+### November architecture-refactor build
 
 On 2026-11-06, Debug and Release builds with the worktree's default zero board
 identity and default USB identifiers succeeded. Their load span was 59,268

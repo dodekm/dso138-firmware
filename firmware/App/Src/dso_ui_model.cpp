@@ -167,9 +167,9 @@ void ScopeUi::set_capture_inhibited(bool inhibited) noexcept
 
 bool ScopeUi::repeatable() const noexcept
 {
-    return focus_ != UiFocus::TriggerMode && focus_ != UiFocus::TriggerEdge &&
-        focus_ != UiFocus::Measurements && focus_ != UiFocus::Storage && focus_ != UiFocus::Calibration &&
-        focus_ != UiFocus::Domain && focus_ != UiFocus::Setup;
+    return focus_ == UiFocus::Timebase ||
+        (focus_ >= UiFocus::TriggerLevel && focus_ <= UiFocus::HorizontalPosition) ||
+        focus_ == UiFocus::CalibrationReference || focus_ == UiFocus::CalibrationTolerance;
 }
 
 std::uint32_t ScopeUi::calibration_edit_step() const noexcept
@@ -187,8 +187,14 @@ void ScopeUi::adjust(int direction) noexcept
     bool capture_change = true;
     switch (focus_) {
     case UiFocus::Setup:
-        focus_ = direction > 0 ? UiFocus::TriggerEdge : UiFocus::Storage;
-        redraw();
+        focus_ = direction > 0 ? UiFocus::TriggerLevel : UiFocus::Storage;
+        navigation_pending_ = true;
+        return;
+    case UiFocus::CalibrationCapture:
+        // Return to the value or select Accept. Only a separate OK submits it.
+        focus_ = direction > 0 ? UiFocus::Calibration : UiFocus::CalibrationReference;
+        if (direction > 0) { calibration_action_ = CalibrationAction::AcceptReference; }
+        navigation_pending_ = true;
         return;
     case UiFocus::Timebase:
         if (valid_catalogue_) {
@@ -196,15 +202,14 @@ void ScopeUi::adjust(int direction) noexcept
                 settings_.timebase_index, direction, 0, timebase_count_ - 1));
         }
         break;
-    case UiFocus::TriggerMode: {
-        const auto mode = settings_.mode == TriggerMode::Auto ? 0 :
-            settings_.mode == TriggerMode::Normal ? 1 : 2;
-        const auto next = bounded(mode, direction, 0, 2);
-        settings_.mode = next == 0 ? TriggerMode::Auto : next == 1 ? TriggerMode::Normal : TriggerMode::Single;
-        break;
-    }
-    case UiFocus::TriggerEdge:
-        settings_.edge = direction > 0 ? TriggerEdge::Falling : TriggerEdge::Rising;
+    case UiFocus::TriggerMode:
+        // Two independent choices on one field, always labelled on screen.
+        if (direction > 0) {
+            settings_.mode = settings_.mode == TriggerMode::Auto ? TriggerMode::Normal :
+                settings_.mode == TriggerMode::Normal ? TriggerMode::Single : TriggerMode::Auto;
+        } else {
+            settings_.edge = settings_.edge == TriggerEdge::Rising ? TriggerEdge::Falling : TriggerEdge::Rising;
+        }
         break;
     case UiFocus::TriggerLevel:
         settings_.trigger_level_code = static_cast<std::uint16_t>(bounded(
@@ -237,22 +242,22 @@ void ScopeUi::adjust(int direction) noexcept
     }
     case UiFocus::Storage: {
         const auto next = static_cast<StorageAction>(bounded(static_cast<int>(storage_action_), direction, 0, 3));
-        if (next != storage_action_) { storage_action_ = next; redraw(); }
+        if (next != storage_action_) { storage_action_ = next; navigation_pending_ = true; }
         return;
     }
     case UiFocus::CalibrationReference:
         reference_microvolts_ = bounded(reference_microvolts_, direction * static_cast<int>(calibration_edit_step()),
             -static_cast<int>(MaximumCalibrationReferenceMicrovolts),
             static_cast<int>(MaximumCalibrationReferenceMicrovolts));
-        redraw(); return;
+        navigation_pending_ = true; return;
     case UiFocus::CalibrationTolerance:
         tolerance_microvolts_ = static_cast<std::uint32_t>(bounded(static_cast<int>(tolerance_microvolts_),
             direction * static_cast<int>(calibration_edit_step()), 0,
             static_cast<int>(MaximumCalibrationToleranceMicrovolts)));
-        redraw(); return;
+        navigation_pending_ = true; return;
     case UiFocus::Calibration:
         calibration_action_ = static_cast<CalibrationAction>(bounded(static_cast<int>(calibration_action_), direction, 0, 3));
-        redraw(); return;
+        navigation_pending_ = true; return;
     default: return;
     }
     if (previous == settings_) { return; }
@@ -278,18 +283,25 @@ bool ScopeUi::confirm_action(bool required) noexcept
     return ready;
 }
 
+// Keep key dispatch out of the repeat/debounce path on the size build.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
 void ScopeUi::press(std::uint8_t key) noexcept
 {
     if (key == DebouncedButtons::Select) {
         confirmation_pending_ = false;
-        focus_ = focus_ == UiFocus::Setup || focus_ == UiFocus::HorizontalPosition ||
-            focus_ == UiFocus::CalibrationTolerance ? UiFocus::Timebase :
-            static_cast<UiFocus>(static_cast<unsigned>(focus_) + 1U);
-        redraw();
+        focus_ = next_focus(focus_);
+        navigation_pending_ = true;
     } else if (key == DebouncedButtons::Plus || key == DebouncedButtons::Minus) {
+        if (confirmation_pending_) {
+            confirmation_pending_ = false;
+            navigation_pending_ = true;
+            return;
+        }
         adjust(key == DebouncedButtons::Plus ? 1 : -1);
     } else if (key == DebouncedButtons::Ok) {
-        if (focus_ >= UiFocus::Storage) { press_tool(); return; }
+        if (tool_selected()) { press_tool(); return; }
         // A later acquisition gesture supersedes an unconsumed storage
         // request even when the requested Single arm cannot start yet.
         storage_pending_ = StorageCommand::None;
@@ -333,7 +345,7 @@ void ScopeUi::press_tool() noexcept
         calibration_pending_ = {static_cast<CalibrationCommand>(static_cast<unsigned>(calibration_action_) + 1U),
             reference_microvolts_, tolerance_microvolts_};
     }
-    redraw();
+    navigation_pending_ = true;
 }
 
 void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
@@ -362,11 +374,15 @@ void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
         invalidate(true);
         wants_run_ = false;
         state_ = UiRunState::Hold;
+        redraw();
+        // Stopping a USB job must not arm a local capture or execute a tool.
+        if (pressed == DebouncedButtons::Ok) { return; }
     }
     if (pressed != 0U) {
         if (pressed != held) { suppress_until_release_ = true; repeat_key_ = 0U; return; }
-        press(pressed);
+        // Opening a numeric editor with + or - must not start editing it.
         const bool repeat = (pressed == DebouncedButtons::Plus || pressed == DebouncedButtons::Minus) && repeatable();
+        press(pressed);
         repeat_key_ = pressed == DebouncedButtons::Select || repeat ? pressed : 0U;
         repeated_ = false;
         press_time_ = now_ms;
@@ -381,7 +397,7 @@ void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
             repeat_key_ = 0U;
             if (focus_ != UiFocus::Timebase) {
                 focus_ = UiFocus::Timebase;
-                redraw();
+                navigation_pending_ = true;
             }
         }
         return;
@@ -398,10 +414,11 @@ void ScopeUi::buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept
 
 UiActions ScopeUi::take_actions() noexcept
 {
-    const UiActions result{cancel_pending_, arm_pending_, redraw_pending_, request_id_, storage_pending_, calibration_pending_};
+    const UiActions result{cancel_pending_, arm_pending_, redraw_pending_, request_id_, storage_pending_, calibration_pending_, navigation_pending_};
     cancel_pending_ = false;
     arm_pending_ = false;
     redraw_pending_ = false;
+    navigation_pending_ = false;
     storage_pending_ = StorageCommand::None;
     calibration_pending_ = {};
     return result;

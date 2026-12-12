@@ -2,10 +2,69 @@
 
 Studio 2.0.2 works with the companion firmware for the classic DSO138 PCB 109-13800-00C with an STM32F103C8T6 and ILI9341. Owners configure their board identity and build the firmware. USB is off by default. See the [Windows release](https://github.com/dodekm/dso138-firmware/releases/latest), [Studio audit](../host/windows/VERIFICATION.md#studio-202-audit) and [build instructions](building.md).
 
-The software-only footprint of the current architecture-refactor worktree is
-recorded separately in [Building](building.md#current-architecture-refactor-worktree-build).
-It is not a new hardware qualification and does not replace the R6 bench
-results below.
+The current [front-panel build and independent review](front-panel-review.md)
+supersede the 63,272-byte firmware in the [December engineering audit](engineering-audit.md).
+The configured image occupies 64,320 bytes. The latest bench results cover
+one board. [Physical qualification and first-use observation](front-panel-review.md#checks-still-needed)
+remain open. Earlier results below apply to the indicated builds only.
+
+## Front-panel and USB bench check
+
+On 12 December 2026 the configured image passed the programmer's verification
+and two complete byte comparisons against the reviewed binary. The previous
+64,032-byte recovery image was available before programming. Only application
+pages 0–62 were erased. The final 1 KiB journal digest matched before and
+after testing. Option bytes were left alone. Three controlled startups
+reached stage 6 with the ILI9341 and the first published screen at
+1,087–1,088 ms. USB responded after each startup. The reported system,
+timer and ADC clocks were 72, 72 and 12 MHz.
+
+**SWD read errors remained intermittent.** For the same six 8 KiB blocks,
+the number of blocks with a differing word was one at 50 kHz, zero at
+25 kHz and one at 5 kHz. Two more full passes at 25 kHz in larger blocks
+contained three mismatches. Reading in 1 KiB blocks at 25 kHz returned a
+zero word twice in 63 blocks. Both blocks immediately matched on reread.
+All 32 short comparisons at 5 kHz passed. No persistent image difference
+was found. Use repeated comparisons before trusting long probe reads.
+The cause of these transient errors remains open.
+
+**USB acquisition at 100 µs/div.** With the stock-board trial enabled,
+a separate client requested consecutive Auto records and polled status
+throughout acquisition. The 72 MHz timer and divider 144 give 500 kS/s.
+The test counted 32 distinct consecutive epochs, 32 presentations and
+11,290 protocol exchanges including 9,639 status polls. No request needed
+a retransmission. The largest DMA service gap in this batch was 52,506
+cycles against a limit of 69,631, leaving 17,125 cycles (237.8 µs).
+The median from capture acknowledgement through download was 198.5 ms.
+This is a sequence of separate records with gaps.
+
+All 18 timebases from 10 µs/div to 5 s/div produced a distinct 1,024-sample
+Auto record. The selected index, timer divider, pretrigger and level matched
+the requested settings. A second download of each record reproduced its
+samples and frozen metadata. The 5 s/div capture and first download took
+50.12 s. Fragmented writes, duplicate replay, conflicting IDs, bad CRC
+recovery and invalid timebase and threshold requests were exercised.
+
+After restarting with the original input reader, a second 500 kS/s batch
+exercised both edge selections at nine trigger positions from 0 to 1,000
+permille. All 18 Auto captures retained the expected threshold and
+pretrigger index, including 0, 511, 512 and 1,023. The largest observed
+gap was 57,762 cycles, leaving 11,869 cycles (164.8 µs) to the guard.
+These were Auto timeouts with thresholds at the ADC limits. They check
+record placement independently of a physical crossing.
+
+**Ownership and recovery.** An out-of-range sample request was rejected.
+A partial download excluded a new capture. Closing the port and waiting
+past session expiry invalidated the abandoned lease. A pending host Single
+was abandoned separately and the original settings and record returned.
+Twenty open, identify, read, download and close cycles preserved the same
+1,024 samples and metadata. Explicit cancellation and a 200 ms timeout
+also preserved the record. The timeout was observed at 200.9 ms on the PC.
+
+See the [on-board input tests](front-panel-review.md#on-board-input-tests)
+and [Studio checks](../host/windows/VERIFICATION.md#reference-board-with-the-redesigned-window).
+The input varied by only a few ADC codes. Known-signal amplitude, frequency
+and spectral accuracy remain unverified on this build.
 
 ## Refactored firmware: reference-board bench check
 

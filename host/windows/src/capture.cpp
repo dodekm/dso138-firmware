@@ -2,6 +2,7 @@
 #include "capture_internal.hpp"
 #include "instrument_codes.hpp"
 #include "dso_calibration_contract.hpp"
+#include "dso_timebase_contract.hpp"
 #include "dso_voltage_math.hpp"
 
 #include <QString>
@@ -51,8 +52,10 @@ bool validateMetadata(const Metadata &m, QString *error)
     {
         return errorResult(error, QStringLiteral("Unsupported capture metadata or flags."));
     }
+    const bool invalidClassicIndex = m.timebaseCatalogueId == timebase_contract::ClassicCatalogueId &&
+                                     m.timebaseIndex >= timebase_contract::ClassicTimebaseCatalogueEntries;
     if (m.extendedSettingsValid > 1 ||
-        (m.extendedSettingsValid != 0 && m.triggerLevel > maxCode))
+        (m.extendedSettingsValid != 0 && (m.triggerLevel > maxCode || invalidClassicIndex)))
     {
         return errorResult(error, QStringLiteral("Invalid extended capture settings."));
     }

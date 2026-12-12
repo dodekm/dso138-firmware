@@ -96,7 +96,7 @@ private:
     };
     [[nodiscard]] bool port_valid(bool writing) const noexcept;
     void fail(StorageError error) noexcept;
-    void next_scan_bank(bool valid, bool blank = false) noexcept;
+    void finish_scan(bool valid, bool blank = false) noexcept;
     void inspect_header() noexcept;
     void make_header() noexcept;
     [[nodiscard]] bool read_word(std::uint32_t offset, std::uint8_t (&word)[2]) noexcept;
@@ -116,7 +116,6 @@ private:
     StorageResult result_{StorageResult::None};
     StorageError error_{StorageError::None};
     Phase phase_{Phase::ScanHeader};
-    std::uint8_t page_{};
     std::uint8_t damaged_{};
     std::uint8_t unsupported_{};
     bool mounted_{};

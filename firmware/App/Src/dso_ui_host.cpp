@@ -19,7 +19,12 @@ void ScopeController::cancel_host_job(HostCaptureState state) noexcept
 
 void ScopeController::supersede_host_job() noexcept
 {
-    if (host_.request != 0U) { cancel_host_job(HostCaptureState::Cancelled); }
+    if (host_.request != 0U) {
+        // A chord or a discontinuity suppresses the panel action. Revoke
+        // the matching UI request too, or the producer can outlive its job.
+        static_cast<void>(ui_.cancel_host_single(host_.request));
+        cancel_host_job(HostCaptureState::Cancelled);
+    }
     else if (host_.capture_state == HostCaptureState::Complete) { host_.capture_state = HostCaptureState::Cancelled; }
 }
 
@@ -115,6 +120,7 @@ void ScopeController::restore_host_settings() noexcept
     ui_.apply_host_selection(host_.prior_settings);
     host_.override_active = false;
     ++host_.settings_revision;
+    reconcile_acquisition_readiness();
 }
 
 bool ScopeController::host_hold_available() const noexcept

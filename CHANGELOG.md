@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Redesign the [front panel](docs/front-panel-ui.md) around Time, Trigger, View, Readings and Setup. Show the next key action, distinguish waiting from HOLD and separate the recorded timebase from the next capture setting.
+- Guide DC reference acquisition, review, RAM installation and optional saving. Keep the existing journal format. Update [manual 2.2](docs/manual/dso138-user-manual.pdf) with firmware-rendered examples.
+- Repair interrupted plots before arming, correct OK hints after Single and USB overrides, and report rejected calibration actions. The [reference-board candidate](docs/front-panel-review.md) uses 64,320 bytes with 192 bytes free. Physical qualification remains open.
+- Keep Studio edits locked during the scope's post-write redraw and check readiness over USB before accepting the next edit. See [interaction and reconnect tests](host/windows/VERIFICATION.md#reference-board-with-the-redesigned-window).
+
+### Earlier engineering changes
+
+- Cancel host acquisition on ambiguous input and recover from physical range changes. Report failed stops and invalid stored records.
+- Verify identical USB retries by payload, restore timing with local settings and check Studio write acknowledgements against the requested values.
+- Redesign Studio around a larger graticule, persistent readings, a compact acquisition toolbar and separate device and capture details. Fit raw ADC ranges, draw single samples and suppress periodic readings on GND.
+- Reduce the enabled firmware from 63,488 to 63,272 bytes after repairs. The resulting 1,240 bytes free include the earlier 544-byte saving. See the [audit](docs/engineering-audit.md) and [Flash comparison](docs/flash-footprint.md).
 - Return to Timebase by holding SEL. Show the key for switching Scope and Spectrum, and keep FFT diagnostics beside the plot.
 - Group the front-panel settings, bring Scope/Spectrum and measurements into the main cycle, and confirm saves and calibration install in HOLD. See [front-panel verification](docs/front-panel-ui.md).
 - Refactor firmware and Studio internals into focused modules with shared protocol and instrument contracts.

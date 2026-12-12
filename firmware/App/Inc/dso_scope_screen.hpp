@@ -42,7 +42,7 @@ public:
     [[nodiscard]] bool begin(const ScreenSnapshot& snapshot) noexcept;
     // Explicit selective request. Caller marks every changed text field; base
     // Y marker/reference-label changes automatically force full paint; changed
-    // X markers and highlights repaint their affected regions selectively.
+    // X markers and changed text cells repaint their regions selectively.
     // A partial or failed previous job also forces full paint. Projection data
     // must remain immutable through completion, including outstanding DMA.
     [[nodiscard]] bool begin(const ScreenSnapshot& snapshot, std::uint16_t dirty_text) noexcept;
@@ -66,10 +66,12 @@ private:
     // Reset the attached controller's view in place; the renderer owns its
     // placement construction and transfer invalidation.
     void reset_composed_view() noexcept;
-    [[nodiscard]] ScreenTextRange& composed_text_range(ScreenTextField field) noexcept
-    { return text_ranges_[screen_text_index(field)]; }
-    [[nodiscard]] bool begin_composed(std::uint16_t dirty_text) noexcept
-    { return begin_job(view_,dirty_text,false,true); }
+    [[nodiscard]] std::uint16_t changed_text() const noexcept;
+    [[nodiscard]] bool begin_composed() noexcept
+    { return begin_job(view_,changed_text(),false,true); }
+    // During acquisition or focus navigation, update the key legend and status without reading a
+    // projection, changing the committed plot footprint or claiming a frame.
+    [[nodiscard]] bool begin_controls() noexcept;
     [[nodiscard]] bool begin_job(const ScreenSnapshot& snapshot, std::uint16_t dirty_text,
                                  bool full, bool composed = false) noexcept;
     [[nodiscard]] bool row_bounds(std::uint16_t y, std::uint16_t& first, std::uint16_t& end) const noexcept;
@@ -92,10 +94,8 @@ private:
     std::int16_t old_min_{-1}, old_max_{-1}, next_min_{-1}, next_max_{-1};
     std::int16_t old_zero_{-1}, old_trigger_y_{-1}, old_trigger_x_{-1};
     char old_zero_label_[4]{};
-    ScreenHighlight old_highlight_{};
-    bool old_warning_{};
     bool cache_valid_{};
-    enum class PaintMode : std::uint8_t { Full, Tiles, Rectangle };
+    enum class PaintMode : std::uint8_t { Full, Tiles, Rectangle, Controls };
     PaintMode paint_mode_{};
     std::uint16_t dirty_text_{};
     std::uint16_t pending_count_{};

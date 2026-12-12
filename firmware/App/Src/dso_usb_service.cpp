@@ -33,7 +33,7 @@ void UsbProtocolService::disconnect() noexcept
     tx_size_ = replay_size_ = 0U;
     tx_pending_ = nullptr;
     last_request_id_ = 0U;
-    last_request_crc_ = 0U;
+    last_payload_size_ = 0U;
     last_opcode_ = 0U;
     cache_response_ = false;
 }

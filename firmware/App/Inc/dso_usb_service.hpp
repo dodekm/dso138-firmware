@@ -36,24 +36,27 @@ private:
     void flush_tx() noexcept;
     void cancel_owned() noexcept;
     [[nodiscard]] std::uint8_t* response_buffer() noexcept
-    { return cache_response_ ? replay_.data() : tx_.data(); }
+    { return cache_response_ ? replay_.data() : error_reply_.data(); }
 
     ScopeController& controller_;
     UsbStreamPort port_;
     std::array<std::uint8_t, UsbProtocolMaximumFrame> rx_{};
-    std::array<std::uint8_t, UsbProtocolMaximumFrame> tx_{};
+    // Uncached parser errors contain only a header and status. Retain the
+    // exact request payload separately from its cached response.
+    std::array<std::uint8_t, usb_wire::ResponseBodyOffset> error_reply_{};
+    std::array<std::uint8_t, UsbProtocolMaximumPayload> last_payload_{};
     std::array<std::uint8_t, UsbProtocolMaximumFrame> replay_{};
     const std::uint8_t* tx_pending_{};
     std::uint32_t session_{};
     std::uint32_t last_activity_ms_{};
     std::uint32_t capture_deadline_ms_{};
     std::uint32_t host_job_{};
-    std::uint32_t last_request_crc_{};
     std::uint16_t last_request_id_{};
     std::uint16_t last_rx_size_{};
     std::uint8_t tx_size_{};
     std::uint8_t replay_size_{};
     std::uint8_t last_opcode_{};
+    std::uint8_t last_payload_size_{};
     bool cache_response_{};
     bool capture_timed_out_{};
 };

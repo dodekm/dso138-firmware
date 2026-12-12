@@ -146,7 +146,7 @@ void shift_rx(std::uint8_t* bytes, std::uint16_t& size, std::uint16_t count) noe
 void UsbProtocolService::respond(std::uint8_t opcode, std::uint16_t request_id,
                                  UsbStatus status, std::uint8_t payload_size) noexcept
 {
-    if (payload_size > usb_wire::MaximumResponseBody) { return; }
+    if (payload_size > usb_wire::MaximumResponseBody || (!cache_response_ && payload_size != 0U)) { return; }
     // Valid requests encode directly in their replay buffer. Parser errors
     // and conflicting IDs use scratch so the last valid response survives.
     auto* frame = response_buffer();
@@ -236,9 +236,11 @@ bool UsbProtocolService::process_one(std::uint32_t now_ms) noexcept
         return true;
     }
     last_activity_ms_ = now_ms;
+    const auto* payload = rx_.data() + usb_wire::PayloadOffset;
     if (request_id == last_request_id_) {
         cache_response_ = false;
-        if (opcode == last_opcode_ && request_crc == last_request_crc_ && replay_size_ != 0U) {
+        if (opcode == last_opcode_ && payload_size == last_payload_size_ &&
+            std::memcmp(payload, last_payload_.data(), payload_size) == 0 && replay_size_ != 0U) {
             tx_pending_ = replay_.data();
             tx_size_ = replay_size_;
         } else {
@@ -251,9 +253,10 @@ bool UsbProtocolService::process_one(std::uint32_t now_ms) noexcept
     // the in-progress request key and the replay key.
     last_request_id_ = request_id;
     last_opcode_ = opcode;
-    last_request_crc_ = request_crc;
+    last_payload_size_ = static_cast<std::uint8_t>(payload_size);
+    std::memcpy(last_payload_.data(), payload, payload_size);
     cache_response_ = true;
-    dispatch(now_ms, opcode, request_id, rx_.data() + usb_wire::PayloadOffset, payload_size);
+    dispatch(now_ms, opcode, request_id, payload, payload_size);
     shift_rx(rx_.data(), last_rx_size_, frame_size);
     return true;
 }
@@ -267,7 +270,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
     auto* out = response_buffer() + usb_wire::ResponseBodyOffset;
     switch (static_cast<UsbOpcode>(opcode)) {
     case UsbOpcode::Info:
-        if (payload_size != 0U) { respond(opcode, request_id, UsbStatus::Invalid); return; }
+        if (payload_size != 0U) { break; }
         out[info_layout::ProtocolVersionOffset] = UsbProtocolVersion;
         put16(out + info_layout::CaptureCapacityOffset, CaptureCapacity);
         out[info_layout::RawAdcResolutionBitsOffset] = adc_contract::ResolutionBits;
@@ -277,10 +280,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
         respond(opcode, request_id, UsbStatus::Ok, info_layout::BodyBytes);
         return;
     case UsbOpcode::Status: {
-        if (payload_size != status_request_layout::PayloadBytes) {
-            respond(opcode, request_id, UsbStatus::Invalid);
-            return;
-        }
+        if (payload_size != status_request_layout::PayloadBytes) { break; }
         const auto requested_job = get32(payload + status_request_layout::JobIdOffset);
         if (requested_job != 0U && requested_job != host_job_) { respond(opcode, request_id, UsbStatus::Stale); return; }
         out[status_body_layout::UiStateOffset] = static_cast<std::uint8_t>(controller_.ui().state());
@@ -299,7 +299,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
     }
     case UsbOpcode::BeginFrame:
     case UsbOpcode::BeginFrameExtended: {
-        if (payload_size != 0U) { respond(opcode, request_id, UsbStatus::Invalid); return; }
+        if (payload_size != 0U) { break; }
         const auto token = controller_.begin_export();
         if (token == 0U) { respond(opcode, request_id, UsbStatus::Busy); return; }
         // The record stays frozen across chunks while this export lease is active.
@@ -337,9 +337,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
         return;
     }
     case UsbOpcode::ReadSamples: {
-        if (payload_size != read_sample_layout::RequestBytes) {
-            respond(opcode, request_id, UsbStatus::Invalid); return;
-        }
+        if (payload_size != read_sample_layout::RequestBytes) { break; }
         const auto token = get32(payload + read_sample_layout::RequestTokenOffset);
         const auto offset = get16(payload + read_sample_layout::RequestSampleOffset);
         const auto count = payload[read_sample_layout::RequestCountOffset];
@@ -364,7 +362,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
         return;
     }
     case UsbOpcode::EndFrame: {
-        if (payload_size != 4U) { respond(opcode, request_id, UsbStatus::Invalid); return; }
+        if (payload_size != 4U) { break; }
         const auto token = get32(payload);
         if (!controller_.end_export(token)) { respond(opcode, request_id, UsbStatus::Stale); return; }
         respond(opcode, request_id, UsbStatus::Ok);
@@ -372,10 +370,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
     }
     case UsbOpcode::CaptureSingle:
     case UsbOpcode::CaptureSelected: {
-        if (payload_size != capture_job_layout::RequestPayloadBytes) {
-            respond(opcode, request_id, UsbStatus::Invalid);
-            return;
-        }
+        if (payload_size != capture_job_layout::RequestPayloadBytes) { break; }
         const auto timeout = get32(payload + capture_job_layout::TimeoutMillisecondsOffset);
         if (timeout == 0U || timeout > 600000U) { respond(opcode, request_id, UsbStatus::Invalid); return; }
         if (host_job_ != 0U && controller_.host_capture_state(host_job_) == HostCaptureState::Pending) {
@@ -391,7 +386,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
         return;
     }
     case UsbOpcode::CancelCapture: {
-        if (payload_size != 4U) { respond(opcode, request_id, UsbStatus::Invalid); return; }
+        if (payload_size != 4U) { break; }
         const auto job = get32(payload);
         if (job == 0U || job != host_job_) { respond(opcode, request_id, UsbStatus::Stale); return; }
         if (capture_timed_out_) { respond(opcode, request_id, UsbStatus::Timeout); return; }
@@ -400,7 +395,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
         return;
     }
     case UsbOpcode::GetSettings:
-        if (payload_size != 0U) { respond(opcode, request_id, UsbStatus::Invalid); return; }
+        if (payload_size != 0U) { break; }
         respond_settings(opcode, request_id);
         return;
     case UsbOpcode::SetSettings:
@@ -411,9 +406,7 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
         const auto required_size = hold ? settings_request_layout::hold_local_run::PayloadBytes :
             trigger ? settings_request_layout::set_trigger::PayloadBytes :
                       settings_request_layout::set_settings::PayloadBytes;
-        if (payload_size != required_size) {
-            respond(opcode, request_id, UsbStatus::Invalid); return;
-        }
+        if (payload_size != required_size) { break; }
         HostSettingsResult result;
         const auto revision = get16(payload + settings_request_layout::RevisionOffset);
         if (hold) {
@@ -442,6 +435,8 @@ void UsbProtocolService::dispatch(std::uint32_t, std::uint8_t opcode,
         respond(opcode, request_id, UsbStatus::Unsupported);
         return;
     }
+    // Known opcode with an invalid payload length. Preserve the normal replay path.
+    respond(opcode, request_id, UsbStatus::Invalid);
 }
 
 } // namespace dso

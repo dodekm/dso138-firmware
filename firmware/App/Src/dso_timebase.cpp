@@ -59,6 +59,14 @@ bool plan_timebase(std::uint32_t timer_hz,
         return false;
     }
 
+    // With the ADC budget checked above, an exact rate at PSC=0 is
+    // optimal for both rate and prescaler. This includes the boot profile.
+    const auto period = timer_hz / requested_hz;
+    if (timer_hz % requested_hz == 0U && period <= TimerFactorMax) {
+        *out = TimebasePlan{0U, static_cast<std::uint16_t>(period - 1U),
+                            timer_hz, period, adc_hz, budget_x2};
+        return true;
+    }
     auto required = divide_ceil(timer_hz, requested_hz);
     const auto adc_required = divide_ceil(static_cast<std::uint64_t>(timer_hz) *
                                           budget_x2,

@@ -8,10 +8,9 @@ namespace dso {
 
 struct WaveformProjection;
 
-enum class ScreenHighlight : std::uint8_t { None, Timebase, Trigger, Position };
 // This order is shared by the snapshot, dirty-field mask and text-range array.
 enum class ScreenTextField : std::uint8_t {
-    Status, Quality, Channel, Timebase, Trigger, Sampling, Record, Focus, Hint, Count
+    Status, Quality, Channel, Timebase, Trigger, Sampling, Record, Focus, Hint, Notice, Count
 };
 inline constexpr std::size_t ScreenTextFieldCount{
     static_cast<std::size_t>(ScreenTextField::Count)};
@@ -36,7 +35,8 @@ static_assert(screen_text_mask(ScreenTextField::Status) == 0x0001U &&
               screen_text_mask(ScreenTextField::Record) == 0x0040U &&
               screen_text_mask(ScreenTextField::Focus) == 0x0080U &&
               screen_text_mask(ScreenTextField::Hint) == 0x0100U &&
-              ScreenTextAll == 0x01ffU, "Preserve the established UI dirty-field mask");
+              screen_text_mask(ScreenTextField::Notice) == 0x0200U &&
+              ScreenTextAll == 0x03ffU, "Preserve the established UI dirty-field mask");
 
 // Half-open character cells accumulated while the foreground composes labels.
 // An empty range with a dirty field means repaint its complete public band.
@@ -76,8 +76,7 @@ struct ScreenSnapshot final {
     std::int16_t zero_y{-1}; // Plot-relative coordinate; -1 hides the marker.
     std::int16_t trigger_y{-1};
     std::int16_t trigger_x{-1};
-    ScreenHighlight highlight{ScreenHighlight::None};
-    bool warning{};
+    char notice[52]{}; // Context for the trace, separate from the key legend.
 };
 
 } // namespace dso

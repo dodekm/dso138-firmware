@@ -65,7 +65,9 @@ public:
     DmaAcquisition& operator=(const DmaAcquisition&) = delete;
     [[nodiscard]] bool start(const AcquisitionRequest& request) noexcept;
     void poll() noexcept;
-    void physical_update(const PanelUpdate& update) noexcept;
+    // A changed input cancels the epoch. Only an unconfirmed stop is a
+    // backend failure that must be surfaced even after the UI enters HOLD.
+    [[nodiscard]] AcquisitionStopResult physical_update(const PanelUpdate& update) noexcept;
     // Inactive means no Running epoch was stopped; Stopped/Failed describe a
     // Running epoch's shutdown result. Ready data remains preserved.
     AcquisitionStopResult stop() noexcept;

@@ -14,6 +14,7 @@ enum class MeasurementFrequencyStatus : std::uint8_t
     InvalidInput,
     InvalidTiming,
     Clipped,
+    Grounded,
     TooFewCycles,
     LowAmplitude,
     TooFast,

@@ -1,4 +1,6 @@
 #include "spectrum_view.hpp"
+#include "studio_style.hpp"
+#include "window_format.hpp"
 
 #include "capture_model.hpp"
 #include "spectrum.hpp"
@@ -19,25 +21,7 @@ namespace dso
 namespace
 {
 
-constexpr QColor background{17, 27, 44};
-constexpr QColor grid{49, 67, 88};
-constexpr QColor muted{151, 171, 190};
-constexpr QColor cyan{80, 215, 232};
-constexpr QColor amber{255, 183, 77};
-constexpr QColor invalidColor{230, 135, 118};
-
-double niceStep(double range, int target)
-{
-    if (!(range > 0.0) || !std::isfinite(range))
-    {
-        return 1.0;
-    }
-    const double raw = range / static_cast<double>(std::max(1, target));
-    const double power = std::pow(10.0, std::floor(std::log10(raw)));
-    const double fraction = raw / power;
-    const double factor = fraction <= 1.0 ? 1.0 : fraction <= 2.0 ? 2.0 : fraction <= 5.0 ? 5.0 : 10.0;
-    return factor * power;
-}
+constexpr QColor invalidColor{255, 169, 147};
 
 QString frequencyLabel(double frequency)
 {
@@ -103,7 +87,7 @@ class SpectrumPlotWidget final : public QWidget
     {
         setObjectName(QStringLiteral("spectrumPlot"));
         setAccessibleName(QStringLiteral("Single-sided frequency spectrum"));
-        setMinimumSize(280, 180);
+        setMinimumSize(280, 140);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         setAutoFillBackground(false);
     }
@@ -127,12 +111,12 @@ class SpectrumPlotWidget final : public QWidget
     {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.fillRect(rect(), background);
+        painter.fillRect(rect(), studio::canvas);
 
         const QRectF outer = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        painter.setPen(QPen(QColor(72, 91, 114), 1.0));
+        painter.setPen(QPen(studio::grid, 1.0));
         painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(outer, 4.0, 4.0);
+        painter.drawRect(outer);
 
         const double leftMargin = width() < 380 ? 58.0 : 74.0;
         const double bottomMargin = height() < 250 ? 36.0 : 48.0;
@@ -170,33 +154,33 @@ class SpectrumPlotWidget final : public QWidget
             return;
         }
         top *= 1.08;
-        const double xStep = niceStep(nyquist, 6);
-        const double yStep = niceStep(top, 5);
-        QFont axis = font();
-        axis.setPointSizeF(std::max(8.0, font().pointSizeF() - 1.0));
+        const double xStep = studio::gridStep(nyquist, std::clamp(int(plot.width() / 92), 2, 12));
+        const double yStep = studio::gridStep(top, std::clamp(int(plot.height() / 34), 2, 8));
+        QFont axis(QStringLiteral("Consolas"));
+        axis.setPixelSize(12);
         painter.setFont(axis);
-        painter.setPen(QPen(grid, 1.0, Qt::DotLine));
+        painter.setPen(QPen(studio::grid, 1.0));
 
         for (double frequency = 0.0; frequency <= nyquist + xStep * 0.01; frequency += xStep)
         {
             const double x = plot.left() + frequency / nyquist * plot.width();
             painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-            painter.setPen(muted);
+            painter.setPen(studio::muted);
             constexpr double labelWidth = 88.0;
             const double labelLeft = std::clamp(x - labelWidth / 2.0, 0.0, width() - labelWidth);
             painter.drawText(QRectF(labelLeft, plot.bottom() + 5.0, labelWidth, 17.0),
                              Qt::AlignHCenter | Qt::AlignTop, frequencyLabel(frequency));
-            painter.setPen(QPen(grid, 1.0, Qt::DotLine));
+            painter.setPen(QPen(studio::grid, 1.0));
         }
         for (double amplitude = 0.0; amplitude <= top + yStep * 0.01; amplitude += yStep)
         {
             const double y = plot.bottom() - amplitude / top * plot.height();
             painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-            painter.setPen(muted);
+            painter.setPen(studio::muted);
             painter.drawText(QRectF(2.0, y - 9.0, leftMargin - 8.0, 18.0),
                              Qt::AlignRight | Qt::AlignVCenter,
                              amplitudeLabel(amplitude, calibrated, false));
-            painter.setPen(QPen(grid, 1.0, Qt::DotLine));
+            painter.setPen(QPen(studio::grid, 1.0));
         }
 
         painter.setPen(QColor(187, 202, 216));
@@ -223,7 +207,7 @@ class SpectrumPlotWidget final : public QWidget
         }
         painter.save();
         painter.setClipRect(plot.adjusted(-1.0, -1.0, 1.0, 1.0));
-        painter.setPen(QPen(cyan, 0));
+        painter.setPen(QPen(studio::mint, 0));
         painter.drawPolyline(trace);
 
         const std::size_t markerCount = std::min<std::size_t>(3U, spectrum_.dominantPeaks.size());
@@ -238,10 +222,10 @@ class SpectrumPlotWidget final : public QWidget
             }
             const QPointF point(plot.left() + peak.frequencyHz / nyquist * plot.width(),
                                 plot.bottom() - std::clamp(amplitude / top, 0.0, 1.0) * plot.height());
-            painter.setPen(QPen(background, 1.5));
-            painter.setBrush(amber);
+            painter.setPen(QPen(studio::canvas, 1.5));
+            painter.setBrush(studio::signal);
             painter.drawEllipse(point, 3.4, 3.4);
-            painter.setPen(amber);
+            painter.setPen(studio::signal);
             const double labelX = point.x() + 24.0 > plot.right() ? point.x() - 18.0 : point.x() + 5.0;
             painter.drawText(QRectF(labelX, std::max(plot.top(), point.y() - 18.0), 16.0, 16.0),
                              Qt::AlignLeft | Qt::AlignVCenter,
@@ -291,7 +275,7 @@ SpectrumView::SpectrumView(QWidget *parent) : QWidget(parent)
 
     auto *selectors = new QWidget(this);
     auto *selectorLayout = new QHBoxLayout(selectors);
-    selectorLayout->setContentsMargins(0, 0, 0, 0);
+    selectorLayout->setContentsMargins(12, 6, 12, 0);
     selectorLayout->setSpacing(8);
     auto *windowLabel = new QLabel(QStringLiteral("Window"), selectors);
     windowSelector_ = new QComboBox(selectors);
@@ -325,10 +309,10 @@ SpectrumView::SpectrumView(QWidget *parent) : QWidget(parent)
     summary_->setWordWrap(true);
     summary_->setAccessibleName(QStringLiteral("Spectrum status and dominant peaks"));
     summary_->setAccessibleDescription(QStringLiteral("Capture quality, FFT settings and strongest frequency peaks."));
-    layout->addWidget(summary_);
-
+    summary_->setContentsMargins(12, 0, 12, 7);
     plot_ = new SpectrumPlotWidget(this);
     layout->addWidget(plot_, 1);
+    layout->addWidget(summary_);
 
     connect(windowSelector_, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this](int) { recompute(); });
@@ -368,7 +352,7 @@ void SpectrumView::recompute()
     const bool calibrated = result.calibrationAvailable;
     QStringList fields{
         QStringLiteral("%1 samples").arg(result.sampleCount),
-        QStringLiteral("%1 sample rate").arg(frequencyLabel(result.sampleRateHz)),
+        window_format::rateText(result.sampleRateHz),
         QStringLiteral("%1/bin").arg(frequencyLabel(result.binSpacingHz)),
         QStringLiteral("%1 window gain").arg(QString::number(result.coherentGain, 'f', 3)),
         result.dcRemoved ? QStringLiteral("mean removed") : QStringLiteral("offset retained"),
@@ -389,6 +373,7 @@ void SpectrumView::recompute()
         fields.push_back(QStringLiteral("DC component: %1")
                              .arg(amplitudeLabel(dcAmplitude, calibrated, false)));
     }
+    QString summary = fields.join(QStringLiteral("  ·  "));
     if (!result.dominantPeaks.empty())
     {
         QStringList peaks;
@@ -403,9 +388,9 @@ void SpectrumView::recompute()
                                 .arg(amplitudeLabel(amplitude, calibrated))
                                 .arg(frequencyLabel(peak.frequencyHz)));
         }
-        fields.push_back(QStringLiteral("peaks: %1").arg(peaks.join(QStringLiteral(" · "))));
+        summary += QStringLiteral("\nPeaks    %1").arg(peaks.join(QStringLiteral("      ")));
     }
-    summary_->setText(fields.join(QStringLiteral("  ·  ")));
+    summary_->setText(summary);
     plot_->setSpectrum(std::move(result));
 }
 

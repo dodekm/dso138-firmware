@@ -14,6 +14,8 @@ namespace dso
 {
 
 using session_timing::kSettingsPollMs;
+using session_timing::kSettingsReadyPollMs;
+using session_timing::kSettingsReadyLimitMs;
 using session_timing::kLiveReadinessPollMs;
 using session_timing::kMaximumLiveReadinessReads;
 
@@ -157,13 +159,18 @@ void Session::startSettingsWrite(const SettingsWrite &write)
 
 void Session::requestSettings()
 {
-    if (!transportOpen_ || !connected_ || busy_ || state_ != State::Idle || exchange_.pending ||
+    if (!transportOpen_ || !connected_ || exchange_.pending ||
         instrument_.availability == protocol::SettingsAvailability::Legacy)
     {
         return;
     }
+    if (state_ != State::WaitingForSettingsReady)
+    {
+        if (busy_ || state_ != State::Idle)
+            return;
+        state_ = State::ReadingSettings;
+    }
     settingsTimer_.stop();
-    state_ = State::ReadingSettings;
     sendCommand(protocol::Opcode::GetSettings);
 }
 
@@ -179,6 +186,7 @@ void Session::scheduleSettingsPoll()
 
 void Session::handleSettings(const protocol::Reply &reply)
 {
+    const bool afterWrite = state_ == State::WaitingForSettingsReady;
     QString messageText;
     if (reply.status == protocol::Status::Unsupported)
     {
@@ -197,6 +205,14 @@ void Session::handleSettings(const protocol::Reply &reply)
         QString error;
         if (protocol::decodeSettings(reply.payload, decoded, &error))
         {
+            if (afterWrite && decoded.revision == instrument_.settings.revision &&
+                decoded.uiState == instrument_code::code(instrument_code::UiState::Hold) &&
+                (decoded.flags & protocol::settings_flags::WriteAdmissibleNow) == 0 &&
+                settingsReadyClock_.elapsed() < kSettingsReadyLimitMs)
+            {
+                settingsTimer_.start(kSettingsReadyPollMs);
+                return;
+            }
             acceptInstrumentSettings(decoded);
         }
         else
@@ -209,6 +225,8 @@ void Session::handleSettings(const protocol::Reply &reply)
     const auto generation = generation_;
     state_ = State::Idle;
     emit instrumentSettingsChanged(instrument_.settings, instrument_.availability);
+    if (afterWrite && generation == generation_)
+        setBusy(false);
     if (!messageText.isEmpty())
         emit message(messageText);
     if (action && generation == generation_ && state_ == State::Idle && connected_)
@@ -290,28 +308,60 @@ void Session::handleLiveStartRetrySettings(const protocol::Reply &reply)
     startNextCapture();
 }
 
-void Session::handleSettingsWrite(const protocol::Reply &reply)
+namespace
+{
+bool matchesWrite(protocol::Opcode command, const QByteArray &frame,
+                  quint16 revision, const protocol::Settings &applied)
+{
+    // Re-encode only the fields controlled by this command. Physical switches
+    // and the new revision may legitimately differ in the returned snapshot.
+    const auto payload = frame.mid(usb_protocol_contract::PayloadOffset);
+    switch (command)
+    {
+    case protocol::Opcode::SetSettings:
+        return payload == protocol::detail::encodeSetSettingsPayload(
+                              revision, applied.timebaseIndex, applied.triggerMode);
+    case protocol::Opcode::SetTrigger:
+        return payload == protocol::detail::encodeSetTriggerPayload(
+                              revision, applied.triggerEdge, applied.triggerLevel,
+                              applied.triggerPositionPermille);
+    case protocol::Opcode::HoldLocalRun:
+        return applied.uiState == instrument_code::code(instrument_code::UiState::Hold) &&
+               (applied.flags & protocol::settings_flags::RunIntent) == 0;
+    default:
+        return false;
+    }
+}
+} // namespace
+
+void Session::handleSettingsWrite(const protocol::Reply &reply, const Exchange &request)
 {
     if (reply.status == protocol::Status::Ok)
     {
         protocol::Settings applied;
         QString error;
-        if (!protocol::decodeSettings(reply.payload, applied, &error))
+        if (!protocol::decodeSettings(reply.payload, applied, &error) ||
+            !matchesWrite(request.opcode, request.bytes, instrument_.settings.revision, applied))
         {
             instrument_.availability = protocol::SettingsAvailability::Stale;
             state_ = State::Idle;
             setBusy(false);
             emit instrumentSettingsChanged(instrument_.settings, instrument_.availability);
-            emit message(QStringLiteral("Settings acknowledgement is invalid: %1").arg(error));
+            emit message(error.isEmpty()
+                             ? QStringLiteral("Returned settings differ from the request. Reading the instrument again.")
+                             : QStringLiteral("Settings acknowledgement is invalid: %1").arg(error));
             settingsTimer_.start(0);
             return;
         }
         acceptInstrumentSettings(applied);
-        state_ = State::Idle;
-        setBusy(false);
+        // The acknowledgement precedes the LCD redraw. Its ready flag can
+        // already be stale when the next edit reaches the instrument.
+        // Keep edits locked and poll only GET_SETTINGS, never replay the write.
+        state_ = State::WaitingForSettingsReady;
+        settingsReadyClock_.start();
+        settingsTimer_.start(kSettingsReadyPollMs);
         emit instrumentSettingsChanged(instrument_.settings, instrument_.availability);
         emit message(QStringLiteral("Device applied the acknowledged settings"));
-        scheduleSettingsPoll();
         return;
     }
 

@@ -1,4 +1,6 @@
 #include "waveform.hpp"
+#include "studio_style.hpp"
+#include "window_format.hpp"
 #include "capture_model.hpp"
 #include "instrument_codes.hpp"
 
@@ -14,27 +16,8 @@ namespace dso
 {
 namespace
 {
-constexpr QColor background{17, 27, 44};
-constexpr QColor grid{49, 67, 88};
-constexpr QColor muted{151, 171, 190};
-constexpr QColor cyan{80, 215, 232};
-constexpr QColor amber{255, 183, 77};
-constexpr QColor triggerColor{168, 153, 244};
 constexpr double minimumSpan = 1e-12;
 
-double niceStep(double range, int target)
-{
-    if (!(range > 0.0) || !std::isfinite(range))
-        return 1.0;
-    const double raw = range / target;
-    const double power = std::pow(10.0, std::floor(std::log10(raw)));
-    const double fraction = raw / power;
-    const double factor = fraction <= 1.0   ? 1.0
-                          : fraction <= 2.0 ? 2.0
-                          : fraction <= 5.0 ? 5.0
-                                            : 10.0;
-    return factor * power;
-}
 QString timeLabel(double seconds)
 {
     const double a = std::abs(seconds);
@@ -51,6 +34,8 @@ QString timeLabel(double seconds)
 QString voltageLabel(double uv)
 {
     const double a = std::abs(uv);
+    if (a == 0)
+        return QStringLiteral("0 V");
     if (a >= 1e6)
         return QString::number(uv / 1e6, 'g', 4) + QStringLiteral(" V");
     if (a >= 1e3)
@@ -162,10 +147,11 @@ void WaveformWidget::fit()
     fullTimeSpan_ = std::max(t1 - t0, std::max(sampleDt, 1e-6));
     if (!std::isfinite(low) || !std::isfinite(high))
         low = high = 0.0;
-    double amplitude = high - low;
-    const double pad = amplitude > 0.0 ? amplitude * .12 : std::max(std::abs(high) * .12, 1000.0);
+    const double amplitude = high - low;
+    const double minimumRange = physicalUnits_ ? 2000.0 : 2.0;
     fullValueCenter_ = (low + high) * .5;
-    fullValueSpan_ = std::max(amplitude + 2.0 * pad, 2000.0);
+    const double flatSpan = physicalUnits_ ? std::max(std::abs(high) * .24, minimumRange) : minimumRange;
+    fullValueSpan_ = amplitude > 0 ? std::max(amplitude * 1.24, minimumRange) : flatSpan;
     timeStart_ = fullTimeStart_;
     timeSpan_ = fullTimeSpan_;
     valueCenter_ = fullValueCenter_;
@@ -187,7 +173,7 @@ void WaveformWidget::setCursorsVisible(bool visible)
 }
 WaveformWidget::PlotArea WaveformWidget::plotArea() const
 {
-    return {QRectF(74, 24, std::max(1, width() - 94), std::max(1, height() - 72))};
+    return {QRectF(78, 42, std::max(1, width() - 100), std::max(1, height() - 94))};
 }
 double WaveformWidget::xForTime(double t, const PlotArea &a) const
 {
@@ -205,49 +191,55 @@ double WaveformWidget::yForValue(double uv, const PlotArea &a) const
 void WaveformWidget::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), background);
+    p.fillRect(rect(), studio::canvas);
     const auto a = plotArea();
     const QRectF r = a.rect;
-    p.setPen(QPen(QColor(72, 91, 114), 1));
-    p.drawRoundedRect(r, 4, 4);
-    const double xstep = niceStep(timeSpan_, 8), ystep = niceStep(valueSpan_, 8);
-    QFont axis = font();
-    axis.setPointSizeF(std::max(8.0, font().pointSizeF() - 1));
+    const double xstep = studio::gridStep(timeSpan_, std::clamp(int(r.width() / 81), 2, 14));
+    const double ystep = studio::gridStep(valueSpan_, std::clamp(int(r.height() / 36), 2, 10));
+    QFont axis(QStringLiteral("Consolas"));
+    axis.setPixelSize(12);
     p.setFont(axis);
-    p.setPen(QPen(grid, 1, Qt::DotLine));
-    const double firstT = std::ceil(timeStart_ / xstep) * xstep;
-    for (double t = firstT; t < timeStart_ + timeSpan_; t += xstep)
+    // Compute grid coordinates from integer indices. Repeated floating-point
+    // addition can turn an intended zero into a misleading engineering label.
+    const double lowV = valueCenter_ - valueSpan_ * .5;
+    const auto firstX = static_cast<qint64>(std::ceil(timeStart_ / (xstep / 5)));
+    const auto firstY = static_cast<qint64>(std::ceil(lowV / (ystep / 5)));
+    for (qint64 i = firstX; ; ++i)
     {
+        const double t = i * (xstep / 5);
+        if (t > timeStart_ + timeSpan_)
+            break;
         const double x = xForTime(t, a);
+        p.setPen(i % 5 == 0 ? studio::grid : studio::minorGrid);
         p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
-        p.setPen(muted);
-        p.drawText(QRectF(x - 40, r.bottom() + 7, 80, 18), Qt::AlignHCenter | Qt::AlignTop,
-                   timeLabel(t));
-        p.setPen(QPen(grid, 1, Qt::DotLine));
+        if (i % 5 == 0)
+        {
+            p.setPen(studio::muted);
+            const auto left = std::clamp(x - 40, 0., width() - 80.);
+            p.drawText(QRectF(left, r.bottom() + 6, 80, 18), Qt::AlignCenter, timeLabel(t));
+        }
     }
-    const double lowV = valueCenter_ - valueSpan_ * .5, firstV = std::ceil(lowV / ystep) * ystep;
-    for (double v = firstV; v < lowV + valueSpan_; v += ystep)
+    for (qint64 i = firstY; ; ++i)
     {
+        const double v = i * (ystep / 5);
+        if (v > lowV + valueSpan_)
+            break;
         const double y = yForValue(v, a);
+        p.setPen(i == 0 ? QColor(85, 97, 103) : i % 5 == 0 ? studio::grid : studio::minorGrid);
         p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
-        p.setPen(muted);
-        p.drawText(QRectF(2, y - 9, 65, 18), Qt::AlignRight | Qt::AlignVCenter,
-                   physicalUnits_ ? voltageLabel(v) : QStringLiteral("%1 ADC").arg(v, 0, 'g', 4));
-        p.setPen(QPen(grid, 1, Qt::DotLine));
+        if (i % 5 == 0)
+        {
+            p.setPen(i == 0 ? studio::signal : studio::muted);
+            p.drawText(QRectF(1, y - 10, 67, 20), Qt::AlignRight | Qt::AlignVCenter,
+                       physicalUnits_ ? voltageLabel(v) : QStringLiteral("%1 ADC").arg(v, 0, 'g', 5));
+        }
     }
+    p.setPen(QColor(65, 75, 82));
+    p.drawRect(r);
     if (!capture_ || capture_->raw.empty())
     {
-        p.setPen(QColor(187, 202, 216));
-        QFont title = font();
-        title.setPointSize(12);
-        title.setWeight(QFont::DemiBold);
-        p.setFont(title);
-        p.drawText(r, Qt::AlignCenter, QStringLiteral("No waveform captured"));
-        p.setPen(muted);
-        p.setFont(axis);
-        p.drawText(QRectF(r.left(), r.center().y() + 25, r.width(), 22), Qt::AlignHCenter,
-                   QStringLiteral("Connect the scope and acquire a trace"));
+        p.setPen(studio::muted);
+        p.drawText(r, Qt::AlignCenter, QStringLiteral("Open a capture or connect a scope"));
         return;
     }
     const auto &raw = capture_->raw;
@@ -278,11 +270,11 @@ void WaveformWidget::paintEvent(QPaintEvent *)
         }
     }
     p.save();
-    p.setClipRect(r.adjusted(1, 1, -1, -1));
+    p.setClipRect(r.adjusted(-1, -1, 1, 1));
     if (timeStart_ <= 0 && timeStart_ + timeSpan_ >= 0)
     {
         const double x = xForTime(0, a);
-        p.setPen(QPen(triggerColor, 1, Qt::DashLine));
+        p.setPen(QPen(studio::mint, 1, Qt::DashLine));
         p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
     }
     // Dense traces repeatedly cross the same pixels. Use the raster engine's
@@ -291,21 +283,40 @@ void WaveformWidget::paintEvent(QPaintEvent *)
     if (trace.size() > 1)
     {
         p.setRenderHint(QPainter::Antialiasing, !dense);
-        p.setPen(QPen(cyan, 0));
-        p.drawPolyline(trace);
+        p.setPen(QPen(studio::signal, 0));
+        if (dense)
+        {
+            p.drawPolyline(trace);
+        }
+        else
+        {
+            // Center two thin passes on the sample coordinates. This avoids
+            // stroking hundreds of antialiased joins in the Qt raster engine.
+            p.save();
+            p.translate(0, -.4);
+            p.drawPolyline(trace);
+            p.translate(0, .8);
+            p.drawPolyline(trace);
+            p.restore();
+        }
         p.setRenderHint(QPainter::Antialiasing, true);
+    }
+    else if (trace.size() == 1)
+    {
+        p.setPen(QPen(studio::signal, 4, Qt::SolidLine, Qt::RoundCap));
+        p.drawPoint(trace.front());
     }
     if (cursorsVisible_)
     {
         for (int i = 0; i < 2; ++i)
         {
             const double x = xForTime(cursorTimes_[i], a);
-            p.setPen(QPen(amber, 1.4, Qt::DashLine));
+            p.setPen(QPen(studio::cursor, 1.4, Qt::DashLine));
             p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
-            p.setPen(amber);
+            p.setPen(studio::cursor);
             QPolygonF flag{QPointF(x, r.top()), QPointF(x + (i ? -1 : 1) * 10, r.top()),
                            QPointF(x + (i ? -1 : 1) * 6, r.top() + 10)};
-            p.setBrush(amber);
+            p.setBrush(studio::cursor);
             p.drawPolygon(flag);
             p.setFont(axis);
             p.drawText(QRectF(x + (i ? -22 : 8), r.top() + 2, 18, 16), Qt::AlignCenter,
@@ -313,25 +324,45 @@ void WaveformWidget::paintEvent(QPaintEvent *)
         }
     }
     p.restore();
+    p.setPen(studio::signal);
+    QFont channel = font();
+    channel.setPixelSize(12);
+    channel.setWeight(QFont::DemiBold);
+    p.setFont(channel);
+    p.drawText(QRectF(15, 6, 60, 20), Qt::AlignVCenter, QStringLiteral("CH 1"));
+    p.setFont(axis);
+    p.setPen(studio::muted);
+    const auto voltage = physicalUnits_ ? voltageLabel(metadata.microvoltsPerDivision) + QStringLiteral("/div")
+                                        : QStringLiteral("Raw ADC");
+    const auto channelInfo = QStringLiteral("%1   Input %2")
+        .arg(window_format::couplingText(metadata.coupling), voltage);
+    p.drawText(QRectF(r.left(), 6, r.width() / 2, 20), Qt::AlignVCenter, channelInfo);
+    const auto sampling = QStringLiteral("%1   ·   %2 pts")
+        .arg(window_format::rateText(metadata.divider ? double(metadata.timerHz) / metadata.divider : 0.0)).arg(raw.size());
+    p.drawText(QRectF(r.center().x(), 6, r.width() / 2, 20), Qt::AlignVCenter | Qt::AlignRight, sampling);
     if (timeStart_ <= 0 && timeStart_ + timeSpan_ >= 0)
     {
         const double x = xForTime(0, a);
-        p.setPen(triggerColor);
-        const QString marker =
-            (capture_->metadata.flags & instrument_code::capture_flags::EdgeTriggered) != 0
-                ? QStringLiteral("T")
-                : QStringLiteral("0");
-        p.drawText(QRectF(x - 15, r.top() - 20, 30, 18), Qt::AlignCenter, marker);
+        const bool triggered = (metadata.flags & instrument_code::capture_flags::EdgeTriggered) != 0;
+        p.setPen(Qt::NoPen);
+        p.setBrush(studio::mint);
+        p.drawPolygon(QPolygonF{{x - 8, r.top() - 17}, {x + 8, r.top() - 17},
+                                {x + 8, r.top() - 6}, {x, r.top()}, {x - 8, r.top() - 6}});
+        p.setPen(studio::canvas);
+        p.setFont(channel);
+        p.drawText(QRectF(x - 8, r.top() - 19, 16, 16), Qt::AlignCenter,
+                   triggered ? QStringLiteral("T") : QStringLiteral("0"));
     }
-    p.setPen(muted);
-    p.drawText(QRectF(r.left(), height() - 25, r.width(), 18), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("TIME GRID  %1").arg(timeLabel(xstep)));
+    p.setFont(axis);
+    p.setPen(studio::muted);
+    p.drawText(QRectF(r.left(), height() - 23, r.width(), 18), Qt::AlignVCenter,
+               QStringLiteral("Grid  %1  ×  %2").arg(timeLabel(xstep),
+                   physicalUnits_ ? voltageLabel(ystep) : QStringLiteral("%1 ADC").arg(ystep)));
     if (cursorsVisible_)
     {
-        p.setPen(amber);
-        p.drawText(
-            QRectF(r.right() - 220, height() - 25, 215, 18), Qt::AlignRight | Qt::AlignVCenter,
-            QStringLiteral("Δt  %1").arg(timeLabel(std::abs(cursorTimes_[1] - cursorTimes_[0]))));
+        p.setPen(studio::cursor);
+        p.drawText(QRectF(r.right() - 180, height() - 23, 180, 18), Qt::AlignVCenter | Qt::AlignRight,
+                   QStringLiteral("Δt  %1").arg(timeLabel(std::abs(cursorTimes_[1] - cursorTimes_[0]))));
     }
 }
 

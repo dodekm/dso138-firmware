@@ -49,7 +49,6 @@ SECTIONS
     *(.glue_7t)
     *(.eh_frame)
     KEEP(*(.init))
-    KEEP(*(.fini))
     . = ALIGN(4);
     _etext = .;
   } > FLASH
@@ -94,10 +93,11 @@ SECTIONS
     PROVIDE_HIDDEN(__init_array_end = .);
   } > FLASH
 
-  /* Bare-metal application never returns from main or calls exit/fini; retain
-     constructors above, but discard unused process-shutdown finalizer tables. */
+  /* The application never returns from main or calls exit. Keep initialization
+     above and discard the unused shutdown routine and its finalizer tables. */
   /DISCARD/ :
   {
+    *(.fini .fini.*)
     *(.fini_array .fini_array.*)
     *(.dtors .dtors.*)
   }

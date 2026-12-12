@@ -46,6 +46,7 @@ struct WaveformProjection final {
     std::uint16_t width{};
     std::uint16_t height{};
     bool available{};
+    bool visible{}; // At least one in-bounds point, including interpolated segments.
     bool interpolated{}; // Lines between sparse samples; never extra samples.
     bool raw_codes{}; // Explicit Unavailable calibration: no volts inferred.
 };

@@ -14,9 +14,16 @@ struct ButtonEvents;
 enum class UiFocus : std::uint8_t {
     // SEL advances within the quick, trigger/position, or storage/calibration group.
     Timebase, TriggerMode, Domain, Measurements, Setup,
-    TriggerEdge, TriggerLevel, TriggerPosition, VerticalPosition, HorizontalPosition,
-    Storage, Calibration, CalibrationReference, CalibrationTolerance, Count
+    TriggerLevel, TriggerPosition, VerticalPosition, HorizontalPosition,
+    Storage, Calibration, CalibrationReference, CalibrationTolerance, CalibrationCapture, Count
 };
+
+constexpr UiFocus next_focus(UiFocus field) noexcept
+{
+    return field == UiFocus::Setup || field == UiFocus::HorizontalPosition ||
+        field == UiFocus::CalibrationCapture ? UiFocus::Timebase :
+        static_cast<UiFocus>(static_cast<unsigned>(field) + 1U);
+}
 
 enum class MeasurementView : std::uint8_t { Overview, Amplitude, Rms, Frequency };
 enum class Domain : std::uint8_t { Scope, Spectrum };
@@ -65,6 +72,7 @@ struct UiActions final {
     std::uint32_t request_id;
     StorageCommand storage{StorageCommand::None};
     CalibrationRequest calibration{};
+    bool navigation{}; // Only the controls changed. A full redraw takes priority.
 };
 
 // Foreground-only UI intent, not a hardware/frame owner. Supply catalogue count
@@ -102,7 +110,7 @@ public:
     // Only the first unconsumed command is retained.
     // Calibration reference/tolerance fields use OK to select a decimal step;
     // the Calibration field queues a value snapshot. These fields first stop
-    // RUN and never arm it. Storage/acquisition OK supersede calibration work.
+    // RUN and never arm it. The separate Capture step uses ordinary run/hold.
     void buttons(const ButtonEvents& event, std::uint32_t now_ms) noexcept;
 
     [[nodiscard]] UiActions take_actions() noexcept;
@@ -134,6 +142,9 @@ public:
     [[nodiscard]] const ScopeUiSettings& settings() const noexcept { return settings_; }
     [[nodiscard]] const PhysicalSettings& physical() const noexcept { return physical_; }
     [[nodiscard]] UiFocus focus() const noexcept { return focus_; }
+    [[nodiscard]] bool tool_selected() const noexcept {
+        return focus_ >= UiFocus::Storage && focus_ != UiFocus::CalibrationCapture;
+    }
     [[nodiscard]] bool confirmation_pending() const noexcept { return confirmation_pending_; }
     [[nodiscard]] Domain domain() const noexcept { return domain_; }
     [[nodiscard]] StorageAction storage_action() const noexcept { return storage_action_; }
@@ -198,6 +209,7 @@ private:
     bool cancel_pending_{false};
     bool arm_pending_{false};
     bool redraw_pending_{true};
+    bool navigation_pending_{};
     bool confirmation_pending_{false};
     std::uint32_t request_id_{1U};
     bool suppress_until_release_{false};
